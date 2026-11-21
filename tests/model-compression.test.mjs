@@ -24,7 +24,7 @@ test('every model the game loads ships compressed (npm run compress-models after
     json.bufferViews.forEach((view, i) => assert.equal(Boolean(view.extensions?.[EXTENSION]), !images.has(i), `${path} buffer view ${i}`));
     assert.equal(json.buffers.length, 2); assert.ok(json.buffers[1].extensions[EXTENSION].fallback);
   }
-  // The seven models were 10.2 MB as Blender exports them.
+  // All of them together, as downloaded.
   const total = models.reduce((sum, { bytes }) => sum + bytes.length, 0);
   assert.ok(total < 6e6, `${(total / 1e6).toFixed(2)} MB of models`);
 });

@@ -1,68 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { MeshoptDecoder } from '../vendor/libs/meshopt_decoder.module.js';
 import { assembleSakura } from '../sakura-model.mjs';
 import { createTreeBreakage } from '../tree-breakage.mjs';
 import { createWorld, createVehicle, resolveObstacles, VARIANT, SAKURA_HEIGHT } from '../world.mjs';
 
-// Decode the new asset's mesh buffers without a browser image decoder. Textures
-// get real THREE.Texture placeholders; browser checks cover image loading.
-const bytes = await readFile(new URL('../assets/nature/sakura-realistic/sakura-tree.glb', import.meta.url));
-const jsonLength = bytes.readUInt32LE(12);
-const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength));
-const binary = bytes.subarray(28 + jsonLength);
-// The buffers are packed for the download (scripts/compress-models.mjs).
-await MeshoptDecoder.ready;
-function unpacked(view) {
-  const packed = view.extensions?.EXT_meshopt_compression;
-  if (!packed) return binary.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength);
-  const data = new Uint8Array(packed.count * packed.byteStride);
-  MeshoptDecoder.decodeGltfBuffer(data, packed.count, packed.byteStride, binary.subarray(packed.byteOffset, packed.byteOffset + packed.byteLength), packed.mode, packed.filter ?? 'NONE');
-  return data;
-}
-function attribute(index) {
-  const a = gltf.accessors[index], view = gltf.bufferViews[a.bufferView];
-  const sizes = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-  const types = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array };
-  const Type = types[a.componentType], size = sizes[a.type];
-  assert.ok(!view.byteStride || view.byteStride === size * Type.BYTES_PER_ELEMENT);
-  const start = a.byteOffset || 0;
-  const data = unpacked(view).subarray(start, start + a.count * size * Type.BYTES_PER_ELEMENT);
-  return new THREE.BufferAttribute(new Type(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), size);
-}
-function makeScene() {
-  const scene = new THREE.Group();
-  for (const node of gltf.nodes.filter(n => n.name === 'Sakura_Trunk_Branches' || n.name === 'Sakura_Blossom_Canopy')) {
-    const primitive = gltf.meshes[node.mesh].primitives[0], geometry = new THREE.BufferGeometry();
-    for (const [key, name] of [['POSITION', 'position'], ['NORMAL', 'normal'], ['TEXCOORD_0', 'uv']]) geometry.setAttribute(name, attribute(primitive.attributes[key]));
-    geometry.setIndex(attribute(primitive.indices));
-    const m = gltf.materials[primitive.material];
-    const material = new THREE.MeshStandardMaterial({ map: new THREE.Texture(), side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide, alphaTest: m.alphaMode === 'MASK' ? m.alphaCutoff : 0 });
-    const mesh = new THREE.Mesh(geometry, material); mesh.name = node.name;
-    if (node.translation) mesh.position.fromArray(node.translation);
-    if (node.rotation) mesh.quaternion.fromArray(node.rotation);
-    if (node.scale) mesh.scale.fromArray(node.scale);
-    scene.add(mesh);
-  }
-  return scene;
-}
+import { gltf, makeScene } from './field-props.mjs';
+
 const model = assembleSakura(makeScene());
 
-test('new sakura exports 9,996 triangles and an exact eight-second animation', () => {
+test('the shoreline cherry is 8,887 triangles of bark and blossom, stood on the ground at the world’s height for it', () => {
   const triangles = gltf.nodes.filter(n => n.mesh !== undefined).reduce((sum, node) => sum + gltf.meshes[node.mesh].primitives.reduce((n, p) => n + gltf.accessors[p.indices].count / 3, 0), 0);
-  assert.equal(triangles, 9996);
-  assert.equal(model.triangles, 9174);
+  assert.equal(triangles, 8887);
+  assert.equal(model.triangles, 8887);
   assert.ok(Math.abs(model.bounds.max.y - SAKURA_HEIGHT) < 1e-5);
   assert.ok(Math.abs(model.bounds.min.y) < 1e-5);
-  assert.equal(gltf.animations.length, 1);
-  for (const s of gltf.animations[0].samplers) {
-    const times = attribute(s.input).array;
-    assert.equal(times[0], 0); assert.equal(times.at(-1), 8);
-    const values = attribute(s.output), n = values.itemSize;
-    for (let i = 0; i < n; i++) assert.ok(Math.abs(values.array[i] - values.array[values.array.length - n + i]) < 1e-5, 'loop endpoints match');
-  }
+  // Just the tree: two textured meshes, nothing animated (its falling petals are the game's own, petals.mjs).
+  assert.deepEqual(gltf.nodes.filter(n => n.mesh !== undefined).map(n => n.name).sort(), ['Sakura_Blossom_Canopy', 'Sakura_Trunk_Branches']);
+  assert.equal(gltf.animations?.length ?? 0, 0);
+  assert.equal(gltf.images.length, 2);
 });
 
 function surfaces(geometry, offset = new THREE.Vector3()) {

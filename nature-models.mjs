@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/libs/meshopt_decoder.module.js';
-import { assembleSakura, SAKURA_URL } from './sakura-model.mjs?v=flight-2';
+import { assembleSakura, SAKURA_URL } from './sakura-model.mjs?v=field-1';
+import { FIELD_TAG, fieldPropPath } from './field-props.mjs?v=field-1';
 
-export const NATURE_URL = new URL('./assets/nature/endless-nature.glb?v=packed-1', import.meta.url);
-export const PALM_URL = new URL('./assets/nature/palm-synthwave/palm-trees.glb?v=packed-1', import.meta.url);
-export const SYNTH_PROPS_URL = new URL('./assets/nature/synth-props/synth-props.glb?v=packed-1', import.meta.url);
+export { fieldPropPath };
+// A scenery model's file (field-props.mjs). The cherry is sakura-model.mjs's.
+const fieldProp = (folder, name) => new URL(`./${fieldPropPath(folder, name)}?v=${FIELD_TAG}`, import.meta.url);
 const names = {
   tree: ['Pine_Alpine', 'Pine_Windswept', 'Pine_Snow', 'Pine_Stunted', 'Tree_Dead', 'Sakura_Blossom'],
   cactus: ['Cactus_Saguaro', 'Cactus_Forked'],
@@ -19,6 +20,14 @@ const names = {
 // (prop.variant, numbered as in world.mjs VARIANT and in the order above).
 // Without one, a prop's position picks among the everyday variants.
 const everyday = { tree: 2, bush: 1 };
+// Which model files each part of the library is made from: [folder, name].
+export const NATURE_FILES = Object.values(names).flat().filter(name => name !== 'Sakura_Blossom').map(name => ['nature', name]);
+// The scenes of several loaded files as one, for the assembly below.
+export function joinScenes(scenes) {
+  const all = new THREE.Group();
+  for (const scene of scenes) all.add(...scene.children);
+  return all;
+}
 
 function mergeParts(parts) {
   const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
@@ -115,32 +124,100 @@ function bakeShade(parts, kind) {
   return new THREE.Color(plain[0] / counted * dim, plain[1] / counted * dim, plain[2] / counted * dim);
 }
 
+// A tree that arrives as one mesh, in the six sections it breaks into (and
+// that bakeShade tells trunk from needles by). Its mesh is many separate
+// pieces already: lengths of trunk, roots, and each fan of needles or frond.
+// Pieces joined by a shared corner stay together; the dark, brown ones (wood)
+// and the rest (needles, fronds, a snag's pale limbs) each go three ways by
+// height, wood first, as the authored sections used to. Every triangle lands
+// in exactly one section, unchanged.
+const SECTIONS = 6;
+function treeSections(geometry) {
+  const position = geometry.getAttribute('position'), color = geometry.getAttribute('color'), count = position.count;
+  const parent = Int32Array.from({ length: count }, (_, i) => i);
+  const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const at = new Map();
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(position.getX(i) * 8192)},${Math.round(position.getY(i) * 8192)},${Math.round(position.getZ(i) * 8192)}`;
+    if (at.has(key)) parent[find(i)] = find(at.get(key)); else at.set(key, i);
+  }
+  for (let i = 0; i < count; i += 3) { parent[find(i + 1)] = find(i); parent[find(i + 2)] = find(i); }
+  const pieces = new Map();
+  for (let i = 0; i < count; i++) {
+    const id = find(i), piece = pieces.get(id) ?? pieces.set(id, { vertices: [], low: Infinity, high: -Infinity, rgb: [0, 0, 0] }).get(id);
+    piece.vertices.push(i); piece.low = Math.min(piece.low, position.getY(i)); piece.high = Math.max(piece.high, position.getY(i));
+    piece.rgb[0] += color.getX(i); piece.rgb[1] += color.getY(i); piece.rgb[2] += color.getZ(i);
+  }
+  const wood = [], leafy = [];
+  for (const piece of pieces.values()) {
+    const [r, g, b] = piece.rgb.map(c => c / piece.vertices.length);
+    (r >= g && Math.max(r, g, b) < .3 ? wood : leafy).push(piece);
+  }
+  // Each kind in as many sections as it can fill, three apiece where both can.
+  let ofWood = Math.min(SECTIONS / 2, wood.length), ofLeafy = Math.min(SECTIONS - ofWood, leafy.length);
+  ofWood = Math.min(SECTIONS - ofLeafy, wood.length);
+  // Bottom to top, in runs of about the same number of triangles.
+  const runs = (list, n) => {
+    list.sort((a, b) => a.low + a.high - b.low - b.high);
+    const total = list.reduce((sum, piece) => sum + piece.vertices.length, 0), groups = [];
+    let group = [], size = 0, done = 0;
+    list.forEach((piece, i) => {
+      group.push(piece); size += piece.vertices.length;
+      // (A run ends where taking the next piece too would leave it further from its share.)
+      const left = list.length - i - 1, wanted = n - groups.length - 1, next = list[i + 1]?.vertices.length ?? 0;
+      if (wanted > 0 && left > 0 && (done + size + next / 2 > total * (groups.length + 1) / n || left === wanted)) { groups.push(group); done += size; group = []; size = 0; }
+    });
+    groups.push(group);
+    return groups;
+  };
+  return [...(ofWood ? runs(wood, ofWood) : []), ...(ofLeafy ? runs(leafy, ofLeafy) : [])].map(group => {
+    const vertices = group.flatMap(piece => piece.vertices).sort((a, b) => a - b), part = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      const size = attribute.itemSize, values = new Float32Array(vertices.length * size);
+      vertices.forEach((from, to) => { for (let k = 0; k < size; k++) values[to * size + k] = attribute.array[from * size + k]; });
+      part.setAttribute(name, new THREE.BufferAttribute(values, size));
+    }
+    return part;
+  });
+}
+
 // One Blender asset from its root (at its ground contact): its meshes merged
 // into one geometry, and for a tree, each mesh as a breakable section. With
 // shade, the everyday models get their baked shading (bakeShade) and a far colour.
 function assembleRoot(scene, name, kind, shade = false) {
   const root = scene.getObjectByName(name);
   if (!root) throw new Error(`Scenery asset is missing ${name}`);
-  const inverse = root.matrixWorld.clone().invert(), parts = [];
+  const inverse = root.matrixWorld.clone().invert();
+  let parts = [], twoSided = false;
   root.traverse(node => {
     if (!node.isMesh) return;
     const geometry = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
     geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld));
     if (!geometry.hasAttribute('color')) throw new Error(`${name} is missing its vertex colors`);
+    // Only what the game shades with: an RGBA colour's alpha, or texture coordinates, aren't.
+    for (const extra of Object.keys(geometry.attributes)) if (!['position', 'normal', 'color'].includes(extra)) geometry.deleteAttribute(extra);
+    twoSided ||= node.material.side === THREE.DoubleSide; // leaves made of single sheets
     parts.push(geometry);
   });
   if (!parts.length) throw new Error(`${name} contains no geometry`);
+  if (kind === 'tree' && parts.length === 1) { const whole = parts[0]; parts = treeSections(whole); whole.dispose(); }
+  // A model drawn clear of its origin (the creeping juniper's pads) is set down on the ground.
+  let lowest = Infinity;
+  for (const part of parts) { part.computeBoundingBox(); lowest = Math.min(lowest, part.boundingBox.min.y); }
+  if (lowest > .02) for (const part of parts) part.translate(0, -lowest - .03, 0);
   const farColor = shade ? bakeShade(parts, kind) : null;
   const geometry = mergeParts(parts);
   const fragments = kind === 'tree' ? parts.map(part => {
     const geometry = mergeParts([part]); geometry.computeBoundingBox();
     const center = geometry.boundingBox.getCenter(new THREE.Vector3());
     const half = geometry.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(.5);
+    // (Roots a few centimetres in the ground aren't lifted out of it as the tree breaks.)
+    if (center.y - half.y < 0) half.y = Math.max(0, center.y);
     geometry.translate(-center.x, -center.y, -center.z);
     return { geometry, center, half };
   }) : null;
   for (const part of parts) part.dispose();
-  return { geometry, fragments, sections: parts.length, farColor };
+  return { geometry, fragments, sections: parts.length, farColor, twoSided };
 }
 const disposeScene = scene => scene.traverse(node => {
   if (!node.isMesh) return;
@@ -153,6 +230,8 @@ export function assembleNatureLibrary(scene, treeOverrides = new Map()) {
   scene.updateMatrixWorld(true);
   const variants = {}, treeSources = [], stats = [];
   const material = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: .94 });
+  // The bushes' leaves are single sheets, seen from both sides.
+  const leafMaterial = new THREE.MeshStandardMaterial({ name: 'Leaves', color: '#ffffff', vertexColors: true, roughness: .94, side: THREE.DoubleSide });
   for (const [kind, list] of Object.entries(names)) {
     variants[kind] = list.map((name, variant) => {
       const replacement = kind === 'tree' ? treeOverrides.get(name) : null;
@@ -161,10 +240,10 @@ export function assembleNatureLibrary(scene, treeOverrides = new Map()) {
         stats.push({ name: replacement.name, kind, triangles: replacement.triangles, fragments: replacement.treeSource.fragments.length });
         return replacement;
       }
-      const { geometry, fragments, sections, farColor } = assembleRoot(scene, name, kind, true);
+      const { geometry, fragments, sections, farColor, twoSided } = assembleRoot(scene, name, kind, true);
       if (fragments) treeSources.push({ fragments, color: '#ffffff', vertexColors: true, variant });
       stats.push({ name, kind, triangles: geometry.attributes.position.count / 3, fragments: fragments ? sections : 0 });
-      return { name, geometry, material, farColor };
+      return { name, geometry, material: twoSided && kind !== 'tree' ? leafMaterial : material, farColor };
     });
   }
   // Layout transforms exist only for the Blender studio. Runtime instances use
@@ -187,6 +266,7 @@ export function assembleNatureLibrary(scene, treeOverrides = new Map()) {
 // dark ones be; scenery shaders add their own work to it (userData.compile).
 // Double-sided: each leaflet is a single triangle.
 const PALMS = ['Palm_Tall', 'Palm_Leaning', 'Palm_Young'];
+export const PALM_FILES = [...PALMS.map(name => ['synthwave', name]), ...PALMS.map(name => ['distant-palms', `${name}_Far`])];
 // The palm in each pine's place: alpine and snow-dusted tall, windswept
 // leaning, the stunted treeline pine a young palm.
 const PALM_FOR_PINE = [0, 1, 0, 2];
@@ -255,6 +335,7 @@ export function glowLook(geometry) {
 // they are the everyday stand-ins' shapes, coloured and glowing as the model
 // does on average (glowLook).
 const SYNTH_PROPS = { cactus: ['Cactus_Synth_Saguaro', 'Cactus_Synth_Forked'], rock: ['Rock_Synth_A', 'Rock_Synth_B'], boulder: ['Boulder_Synth_A', 'Boulder_Synth_B'] };
+export const SYNTH_PROP_FILES = Object.values(SYNTH_PROPS).flat().map(name => ['synthwave', name]);
 export function addSynthProps(library, scene) {
   scene.updateMatrixWorld(true);
   const material = palmMaterial('Synth_Glow'), first = {};
@@ -278,6 +359,7 @@ export function addSynthProps(library, scene) {
 
 export async function loadNatureLibrary() {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); // the models are packed (scripts/compress-models.mjs)
-  const [nature, sakura, palms, props] = await Promise.all([NATURE_URL, SAKURA_URL, PALM_URL, SYNTH_PROPS_URL].map(url => loader.loadAsync(url.href)));
-  return addSynthProps(addPalms(assembleNatureLibrary(nature.scene, new Map([['Sakura_Blossom', assembleSakura(sakura.scene)]])), palms.scene), props.scene);
+  const scenes = files => Promise.all(files.map(([folder, name]) => loader.loadAsync(fieldProp(folder, name).href))).then(loaded => joinScenes(loaded.map(gltf => gltf.scene)));
+  const [nature, sakura, palms, props] = await Promise.all([scenes(NATURE_FILES), loader.loadAsync(SAKURA_URL.href), scenes(PALM_FILES), scenes(SYNTH_PROP_FILES)]);
+  return addSynthProps(addPalms(assembleNatureLibrary(nature, new Map([['Sakura_Blossom', assembleSakura(sakura.scene)]])), palms), props);
 }

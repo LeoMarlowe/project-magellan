@@ -1,43 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from '../vendor/libs/meshopt_decoder.module.js';
-import { assembleNatureLibrary } from '../nature-models.mjs';
+import { assembleNatureLibrary, NATURE_FILES } from '../nature-models.mjs';
 import { createTreeBreakage } from '../tree-breakage.mjs';
 import { cloneOwnedGeometry } from '../scenery.mjs';
+import { loadFieldProps, cherry } from './field-props.mjs';
 
-const bytes = await readFile(new URL('../assets/nature/endless-nature.glb', import.meta.url));
-const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-const library = assembleNatureLibrary(scene);
+const { scene, files } = await loadFieldProps(NATURE_FILES);
+const library = assembleNatureLibrary(scene, cherry());
 
 test('Blender scenery contains nineteen colored, correctly scaled assets with bounded geometry', () => {
-  const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
-  assert.ok(json.asset.generator.includes('Blender'));
-  assert.ok(json.buffers.every(b => !b.uri)); assert.equal(json.images?.length ?? 0, 0);
-  // The detailed cherry (one 10k-triangle budget) is most of the second megabyte.
-  assert.ok(bytes.length < 2.5 * 1024 * 1024);
+  // One small file a model, self-contained and without textures (the cherry is sakura-model.mjs's).
+  for (const { path, json } of files) {
+    assert.ok(json.asset.generator.includes('Blender'), path);
+    assert.ok(json.buffers.every(b => !b.uri), path); assert.equal(json.images?.length ?? 0, 0, path);
+  }
+  assert.ok(files.reduce((sum, file) => sum + file.bytes.length, 0) < 400 * 1024);
   assert.equal(library.stats.length, 19);
   const counts = { tree: 6, cactus: 2, rock: 2, boulder: 2, bush: 3, outcrop: 3, scree: 1 };
   for (const [kind, variants] of Object.entries(library.variants)) {
     assert.equal(variants.length, counts[kind], kind);
     for (const [variant, { geometry, material }] of variants.entries()) {
+      if (kind === 'tree' && variant === 5) continue; // the cherry, textured: sakura-model.test.mjs
       assert.equal(material.vertexColors, true); assert.equal(material.transparent, false);
       const { position, normal, color } = geometry.attributes;
       assert.equal(position.count, color.count); assert.equal(normal.count, position.count);
-      const sakura = kind === 'tree' && variant === 5;
-      assert.ok(position.count / 3 < (sakura ? 10000 : kind === 'tree' ? 1700 : kind === 'cactus' ? 1250 : kind === 'outcrop' ? 600 : 350));
+      assert.ok(position.count / 3 < (kind === 'tree' ? 1700 : kind === 'cactus' ? 1250 : kind === 'outcrop' ? 600 : 350));
       for (const attribute of [position, normal, color]) assert.ok([...attribute.array].every(Number.isFinite));
       assert.ok([...color.array].every(c => c >= 0 && c <= 1));
       assert.ok(new Set(color.array).size > 6, 'authored color variation survives glTF export');
       const size = geometry.boundingBox.getSize(new THREE.Vector3());
       // Outcrops run a metre or more into the ground so they sit into slopes.
       if (kind === 'outcrop') assert.ok(geometry.boundingBox.min.y < -.8 && geometry.boundingBox.min.y > -2.5, 'outcrops are rooted in the ground');
-      else assert.ok(geometry.boundingBox.min.y > -.2 && geometry.boundingBox.min.y <= .05, 'origin sits at ground level');
-      assert.ok(size.x < (sakura ? 9 : kind === 'tree' ? 4.3 : kind === 'outcrop' || kind === 'scree' ? 8 : 3.1));
-      // Tall pines (alpine, windswept, snow), the stunted treeline pine, the dead snag, the broad, lower cherry.
-      if (kind === 'tree') assert.ok(variant === 3 ? size.y > 3 && size.y < 3.8 : variant === 4 ? size.y > 5 && size.y < 6.6 : sakura ? size.y > 4.6 && size.y < 5.6 : size.y > 6.3 && size.y < 6.9, `tree ${variant}: ${size.y}`);
+      else assert.ok(geometry.boundingBox.min.y > -.3 && geometry.boundingBox.min.y <= .05, `${kind} ${variant}: origin sits at ground level (boulders bed in a little)`);
+      assert.ok(size.x < (kind === 'tree' ? 4.3 : kind === 'outcrop' || kind === 'scree' ? 8 : 3.1));
+      // Tall pines (alpine, windswept, snow), the stunted treeline pine, the dead snag.
+      if (kind === 'tree') assert.ok(variant === 3 ? size.y > 3 && size.y < 3.8 : variant === 4 ? size.y > 5 && size.y < 6.6 : size.y > 6.6 && size.y < 7.1, `tree ${variant}: ${size.y}`);
       if (kind === 'cactus') assert.ok(size.y > 3.8 && size.y < 4.8);
       if (kind === 'rock') assert.ok(size.y < .8);
       if (kind === 'boulder') assert.ok(size.y > 1.5 && size.y < 2.1);
@@ -65,7 +63,7 @@ test('scenery variants are stable across chunk reloads and templates keep indepe
 
 test('every imported tree retains its complete colored surfaces at impact, with a shared fragment capacity', () => {
   const ground = { surface: () => 0 };
-  for (let variant = 0; variant < 6; variant++) {
+  for (let variant = 0; variant < 5; variant++) { // (the cherry: sakura-model.test.mjs)
     const scene = new THREE.Scene(), effect = createTreeBreakage(scene, library.treeSources);
     const original = new THREE.Mesh(library.variants.tree[variant].geometry, library.material);
     effect.burst({ x: 0, y: .08, z: 0, turn: 0, size: 1, vx: 0, vz: 83.3, variant });

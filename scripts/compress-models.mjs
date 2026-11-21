@@ -27,10 +27,15 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { MeshoptDecoder } from '../vendor/libs/meshopt_decoder.module.js';
 
+// The scenery is one small file a model (assets/nature/field-props).
+const fieldProps = (folder, names) => names.split(' ').map(name => `assets/nature/field-props/${folder}/${name}.glb`);
 export const MODELS = [
   'assets/vehicles/atlas-amphibious.glb', 'assets/vehicles/roadster-rocket.glb', 'assets/vehicles/light-cycle-rider.glb',
-  'assets/nature/endless-nature.glb', 'assets/nature/sakura-realistic/sakura-tree.glb',
-  'assets/nature/palm-synthwave/palm-trees.glb', 'assets/nature/synth-props/synth-props.glb',
+  'assets/nature/sakura-shoreline/shoreline-cherry.glb',
+  ...fieldProps('nature', 'pine-alpine pine-windswept pine-snow pine-stunted tree-dead cactus-saguaro cactus-forked rock-granite rock-shale boulder-granite boulder-sandstone bush-meadow bush-desert bush-juniper outcrop-granite outcrop-sandstone outcrop-slab scree-field'),
+  ...fieldProps('synthwave', 'palm-tall palm-leaning palm-young cactus-synth-saguaro cactus-synth-forked rock-synth-a rock-synth-b boulder-synth-a boulder-synth-b'),
+  ...fieldProps('distant-palms', 'palm-tall-far palm-leaning-far palm-young-far'),
+  ...fieldProps('roadside', 'sign-stop sign-give-way chevron-left chevron-right junction-fingerpost marker-white marker-amber guardrail-8m'),
 ];
 export const EXTENSION = 'EXT_meshopt_compression';
 // Grid steps, as powers of two so the rounded values are exact floats.

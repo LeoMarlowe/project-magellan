@@ -1,28 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from '../vendor/libs/meshopt_decoder.module.js';
-import { assembleNatureLibrary, addPalms } from '../nature-models.mjs';
+import { assembleNatureLibrary, addPalms, NATURE_FILES, PALM_FILES } from '../nature-models.mjs';
 import { createTreeBreakage } from '../tree-breakage.mjs';
+import { loadFieldProps, cherry } from './field-props.mjs';
 
-const parse = async url => {
-  const bytes = await readFile(new URL(url, import.meta.url));
-  return { bytes, scene: (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene };
-};
-const nature = await parse('../assets/nature/endless-nature.glb'), palms = await parse('../assets/nature/palm-synthwave/palm-trees.glb');
-const library = addPalms(assembleNatureLibrary(nature.scene), palms.scene);
+const nature = await loadFieldProps(NATURE_FILES), palms = await loadFieldProps(PALM_FILES);
+const library = addPalms(assembleNatureLibrary(nature.scene, cherry()), palms.scene);
 
 test('the synthwave palms are three coloured, rooted trees after the others, with neon frond tips', () => {
-  const json = JSON.parse(palms.bytes.subarray(20, 20 + palms.bytes.readUInt32LE(12)).toString());
-  assert.ok(json.asset.generator.includes('Blender'));
-  assert.equal(json.images?.length ?? 0, 0);
-  assert.ok(palms.bytes.length < 700 * 1024);
+  for (const { path, json } of palms.files) { assert.ok(json.asset.generator.includes('Blender'), path); assert.equal(json.images?.length ?? 0, 0, path); }
+  assert.ok(palms.files.reduce((sum, file) => sum + file.bytes.length, 0) < 120 * 1024);
   assert.deepEqual(library.palms, { first: 6, count: 3 });
   assert.equal(library.variants.tree.length, 9);
   // Tall, leaning and young: heights in metres before the world's own scale.
-  const heights = [[8.6, 9.8], [7.6, 8.7], [3.9, 4.8]];
+  const heights = [[8.6, 9.8], [7.6, 8.7], [4.5, 5.3]];
   library.variants.tree.slice(6).forEach(({ name, geometry, material }, i) => {
     assert.ok(name.startsWith('Palm_'));
     assert.equal(material.vertexColors, true); assert.equal(material.transparent, false);
@@ -32,16 +24,17 @@ test('the synthwave palms are three coloured, rooted trees after the others, wit
     // Drawn by the thousand, and their GPU cost follows their triangle count.
     assert.ok(position.count / 3 < 900, `${name}: ${position.count / 3} triangles`);
     assert.ok([...color.array].every(c => c >= 0 && c <= 1));
-    assert.ok(geometry.boundingBox.min.y > -.05 && geometry.boundingBox.min.y <= .05, 'origin sits at ground level');
+    assert.ok(geometry.boundingBox.min.y > -.1 && geometry.boundingBox.min.y <= .05, 'origin sits at ground level');
     const size = geometry.boundingBox.getSize(new THREE.Vector3());
     assert.ok(size.y > heights[i][0] && size.y < heights[i][1], `${name} height ${size.y}`);
-    // Mostly near-black, with bright (glowing) frond tips.
-    let bright = 0, dark = 0;
+    // A dark trunk and dusky fronds, with bright (fully glowing) frond tips:
+    // most of it is under the level where the glow begins (.3).
+    let bright = 0, unlit = 0;
     for (let k = 0; k < color.count; k++) {
       const peak = Math.max(color.getX(k), color.getY(k), color.getZ(k));
-      if (peak > .6) bright++; else if (peak < .1) dark++;
+      if (peak > .6) bright++; else if (peak < .3) unlit++;
     }
-    assert.ok(bright > 100 && dark > bright * 2, `${name}: ${bright} bright, ${dark} dark`);
+    assert.ok(bright > 100 && unlit > color.count * .55, `${name}: ${bright} bright, ${unlit} unlit of ${color.count}`);
   });
 });
 
@@ -50,7 +43,7 @@ test('each palm has a far model of about fifty triangles in its own shape and he
     assert.ok(standin.attributes.position.count / 3 <= 60, `${name}: ${standin.attributes.position.count / 3} far triangles`);
     assert.ok(standin.hasAttribute('color'));
     const near = geometry.boundingBox, far = standin.boundingBox;
-    assert.ok(far.min.y > -.05 && far.min.y <= .05, 'its origin sits at ground level');
+    assert.ok(far.min.y > -.1 && far.min.y <= .05, 'its origin sits at ground level');
     // As tall as the palm, and its crown nearly as wide (the blades reach
     // less far than the leaflets, which have gaps between them).
     assert.ok(Math.abs(far.max.y - near.max.y) < .6, `${name}: ${far.max.y} vs ${near.max.y}`);

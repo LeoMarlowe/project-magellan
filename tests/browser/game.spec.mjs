@@ -54,7 +54,7 @@ test('deep water transforms the Blender car, floats with a wake, and reverses on
 
 test('missing scenery keeps the start button disabled and displays a load error', async ({ page }) => {
   await offline(page);
-  await page.route('**/endless-nature.glb*', route => route.abort());
+  await page.route('**/field-props/nature/pine-alpine.glb*', route => route.abort());
   await page.goto('/?seed=3&test=browser');
   await expect(page.locator('#loadError')).toBeVisible({ timeout: within(15000) });
   await expect(page.getByRole('button', { name: 'Unable to load scenery', exact: true })).toBeDisabled();

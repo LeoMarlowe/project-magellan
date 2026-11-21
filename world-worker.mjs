@@ -3,11 +3,22 @@ import { createTerrain, ULTRA_GRID } from './terrain.mjs?v=flight-2';
 import { buildGrass } from './grass-data.mjs?v=flight-2';
 import { buildWaterData, buildDistantWater, buildRiverWater } from './water-data.mjs?v=realism-1';
 import { buildBridges } from './bridge-data.mjs?v=classes-2';
-import { buildRoadside } from './roadside-data.mjs?v=flight-2';
+import { buildRoadside } from './roadside-data.mjs?v=field-1';
+import { loadRoadsideModels } from './roadside-models.mjs?v=field-1';
 import { FAR_SIZE, ULTRA_SIZE } from './streaming-layout.mjs?v=flight-2';
 let world, terrain;
-self.onmessage = ({ data: job }) => {
+// The roadside's models (roadside-models.mjs), fetched as the worker starts.
+// Jobs wait for them, in the order they came; if they can't be had, the near
+// chunks, which need them, say so.
+const roadsideModels = loadRoadsideModels((path, tag) => fetch(new URL(`./${path}?v=${tag}`, import.meta.url)).then(response => {
+  if (!response.ok) throw new Error(`${path} could not be loaded (${response.status})`);
+  return response.arrayBuffer();
+}));
+const settled = roadsideModels.then(() => {}, () => {});
+self.onmessage = async ({ data: job }) => {
+  await settled;
   try {
+    const models = job.kind === 'near' ? await roadsideModels : null;
     if (!world || world.seed !== job.seed) { world = createWorld(job.seed); terrain = createTerrain(world); }
     world.setSynthwave(Boolean(job.synthwave)); // its palms and open lakes (world.mjs)
     const start = performance.now();
@@ -36,7 +47,7 @@ self.onmessage = ({ data: job }) => {
       result.props = world.props(job.cx, job.cz);
       result.features = world.featuresNear(wx + CHUNK / 2, wz + CHUNK / 2, 100).filter(f => Math.floor(f.x / CHUNK) === job.cx && Math.floor(f.z / CHUNK) === job.cz);
       // Marker posts, guardrails, chevrons and signs (roadside-data.mjs).
-      result.roadside = buildRoadside(world, terrain, job.cx, job.cz);
+      result.roadside = buildRoadside(world, terrain, job.cx, job.cz, models);
     }
     if (job.kind === 'far') {
       // Distant scenery: the same seeded trees, cacti, rocks, boulders, bushes

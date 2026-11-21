@@ -1,26 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from '../vendor/libs/meshopt_decoder.module.js';
-import { assembleNatureLibrary, addPalms, addSynthProps, glowLook } from '../nature-models.mjs';
+import { assembleNatureLibrary, addPalms, addSynthProps, glowLook, NATURE_FILES, PALM_FILES, SYNTH_PROP_FILES } from '../nature-models.mjs';
 import { createDebris } from '../debris.mjs';
+import { loadFieldProps, cherry } from './field-props.mjs';
 
-const parse = async url => {
-  const bytes = await readFile(new URL(url, import.meta.url));
-  return { bytes, scene: (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene };
-};
-const plain = assembleNatureLibrary((await parse('../assets/nature/endless-nature.glb')).scene);
-const props = await parse('../assets/nature/synth-props/synth-props.glb');
-const library = addSynthProps(addPalms(assembleNatureLibrary((await parse('../assets/nature/endless-nature.glb')).scene), (await parse('../assets/nature/palm-synthwave/palm-trees.glb')).scene), props.scene);
+const everyday = async () => assembleNatureLibrary((await loadFieldProps(NATURE_FILES)).scene, cherry());
+const plain = await everyday();
+const props = await loadFieldProps(SYNTH_PROP_FILES);
+const library = addSynthProps(addPalms(await everyday(), (await loadFieldProps(PALM_FILES)).scene), props.scene);
 const KINDS = ['cactus', 'rock', 'boulder'];
 
 test('synthwave has a cactus, rock and boulder for each everyday one, the same size, dark with glowing neon', () => {
-  const json = JSON.parse(props.bytes.subarray(20, 20 + props.bytes.readUInt32LE(12)).toString());
-  assert.ok(json.asset.generator.includes('Blender'));
-  assert.equal(json.images?.length ?? 0, 0);
-  assert.ok(props.bytes.length < 300 * 1024);
+  for (const { path, json } of props.files) { assert.ok(json.asset.generator.includes('Blender'), path); assert.equal(json.images?.length ?? 0, 0, path); }
+  assert.ok(props.files.reduce((sum, file) => sum + file.bytes.length, 0) < 100 * 1024);
   for (const kind of KINDS) {
     const first = library.synthProps[kind];
     assert.equal(first, plain.variants[kind].length);
@@ -30,14 +23,14 @@ test('synthwave has a cactus, rock and boulder for each everyday one, the same s
       assert.ok(bounds && standinColor && standinGlow, 'far off, a stand-in sized, coloured and glowing for it');
       // It glows from afar as the model does up close: its neon's colour, not a dark violet.
       const peak = c => Math.max(c.r, c.g, c.b);
-      assert.ok(peak(standinGlow) > .1 && peak(standinGlow) < .8, `${name} glows ${standinGlow.getHexString()} far off`);
+      assert.ok(peak(standinGlow) > .05 && peak(standinGlow) < .8, `${name} glows ${standinGlow.getHexString()} far off`);
       const { position, normal, color } = geometry.attributes;
       assert.equal(position.count, color.count); assert.equal(normal.count, position.count);
       assert.ok(position.count / 3 < 600, `${name}: ${position.count / 3} triangles`);
       assert.ok([...color.array].every(c => c >= 0 && c <= 1));
       // As tall as the everyday model it stands in for, and rooted like it.
       const own = geometry.boundingBox, everyday = plain.variants[kind][i].geometry.boundingBox;
-      assert.ok(Math.abs((own.max.y - own.min.y) - (everyday.max.y - everyday.min.y)) < .2, `${name} height`);
+      assert.ok(Math.abs(own.max.y - everyday.max.y) < .2, `${name} stands ${own.max.y} m, the everyday one ${everyday.max.y} m`);
       assert.ok(own.min.y > -.2 && own.min.y <= .05, `${name} sits at ground level`);
       let bright = 0, dark = 0;
       for (let k = 0; k < color.count; k++) {

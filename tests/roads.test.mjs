@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, createVehicle, stepVehicle, FIXED_DT, CHUNK, ROAD_HALF } from '../world.mjs';
 import { createTerrain } from '../terrain.mjs';
-import { buildRoadside } from '../roadside-data.mjs';
+import { buildRoadside as buildRoadsideWith } from '../roadside-data.mjs';
+import { loadRoadsideModels } from '../roadside-models.mjs';
+import { readFile } from 'node:fs/promises';
+
+// The roadside is built from its models, as the world worker builds it.
+const roadsideModels = await loadRoadsideModels(path => readFile(new URL(`../${path}`, import.meta.url)));
+const buildRoadside = (world, terrain, cx, cz) => buildRoadsideWith(world, terrain, cx, cz, roadsideModels);
 
 // Two seeds' roads and rivers within 3 km of the start, worked out once.
 const RADIUS = 3000;

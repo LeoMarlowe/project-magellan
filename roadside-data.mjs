@@ -1,19 +1,22 @@
 // Roadside furniture, built in the worker for each near chunk: white marker
 // posts with reflectors, guardrails on tight bends and high embankments,
 // chevron boards round the outside of the sharpest bends, stop signs on side
-// roads and a fingerpost at each junction. Everything is placed from the
-// road network alone, so neighbouring chunks agree, and each piece belongs
-// to the chunk it stands in. It draws as one vertex-coloured mesh per chunk,
-// in world space, except the signs: each is its own small piece (positions
-// from its foot), so a car can knock it over. Reflective faces are marked to
-// shine back in the headlights. Guardrails and signs are also obstacles.
+// roads (give-way signs at roundabouts) and a fingerpost at each junction.
+// Each piece is one of the roadside models (roadside-models.mjs: they reach
+// the worker as plain arrays), set down where the road network says, so
+// neighbouring chunks agree, and each piece belongs to the chunk it stands
+// in. It draws as one vertex-coloured mesh per chunk, in world space, except
+// the signs: each is its own small piece (positions from its foot), so a car
+// can knock it over. The models' reflective faces shine back in the
+// headlights. Guardrails and signs are also obstacles.
 import { CHUNK } from './world.mjs?v=flight-2';
+import { GUARDRAIL_LENGTH } from './roadside-models.mjs?v=field-1';
 
-const RAIL = [.42, .45, .47], STEEL = [.24, .25, .26], WHITE = [.78, .77, .72], BLACK = [.02, .02, .02], AMBER = [.92, .42, .04], RED = [.55, .02, .02];
-const YELLOW = [.86, .6, .03], BOARD = [.8, .8, .76];
 const TIGHT = 1 / 170, SHARP = 1 / 110; // bend curvature (1/m) for guardrails, and for chevrons too
 
-export function buildRoadside(world, terrain, cx, cz) {
+// models: the roadside models, prepared (roadside-models.mjs, loadRoadsideModels).
+export function buildRoadside(world, terrain, cx, cz, models) {
+  if (!models) throw new Error('The roadside needs its models (roadside-models.mjs)');
   const x0 = cx * CHUNK, z0 = cz * CHUNK, mine = (x, z) => x >= x0 && x < x0 + CHUNK && z >= z0 && z < z0 + CHUNK;
   const parts = () => ({ position: [], normal: [], color: [], retro: [], groundDelta: [] });
   const fixed = parts(), signParts = parts(), signs = [], obstacles = [];
@@ -21,26 +24,18 @@ export function buildRoadside(world, terrain, cx, cz) {
   // Distant terrain is coarser: each piece rides with the ground under its base.
   let delta = 0;
   const rest = (x, z) => { delta = terrain.coarseSample(x, z).height - world.surface(x, z); };
-  const quad = (a, b, c, d, rgb, shine = 0) => {
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const len = Math.hypot(...n) || 1; n = n.map(c => c / len);
-    for (const p of c === d ? [a, b, c] : [a, b, c, a, c, d]) { out.position.push(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]); out.normal.push(...n); out.color.push(...rgb); out.retro.push(shine); out.groundDelta.push(delta); }
+  // A model stood at a point, its front (+z) turned to heading (and its +x
+  // to heading's right-hand side): all of it, or only these of its vertices.
+  const stamp = (model, px, py, pz, heading, vertices = null) => {
+    const s = Math.sin(heading), c = Math.cos(heading), { position: p, normal: n, color: rgb, retro } = model;
+    const vertex = i => {
+      const x = p[i * 3], z = p[i * 3 + 2], nx = n[i * 3], nz = n[i * 3 + 2];
+      out.position.push(px + c * x + s * z - origin[0], py + p[i * 3 + 1] - origin[1], pz - s * x + c * z - origin[2]);
+      out.normal.push(c * nx + s * nz, n[i * 3 + 1], -s * nx + c * nz);
+      out.color.push(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]); out.retro.push(retro[i]); out.groundDelta.push(delta);
+    };
+    if (vertices) for (const i of vertices) vertex(i); else for (let i = 0; i < model.count; i++) vertex(i);
   };
-  // A box of half-sizes (across, up, along) around a centre, turned to heading.
-  const box = (px, py, pz, heading, ha, hu, hl, rgb, shine = 0) => {
-    const s = Math.sin(heading), c = Math.cos(heading), at = (a, u, l) => [px + c * a + s * l, py + u, pz - s * a + c * l];
-    const p = [at(-ha, -hu, -hl), at(ha, -hu, -hl), at(ha, -hu, hl), at(-ha, -hu, hl), at(-ha, hu, -hl), at(ha, hu, -hl), at(ha, hu, hl), at(-ha, hu, hl)];
-    quad(p[4], p[7], p[6], p[5], rgb); quad(p[0], p[1], p[2], p[3], rgb);
-    quad(p[0], p[4], p[5], p[1], rgb, shine); quad(p[1], p[5], p[6], p[2], rgb); quad(p[2], p[6], p[7], p[3], rgb, shine); quad(p[3], p[7], p[4], p[0], rgb);
-  };
-  // A flat convex shape on a board's face: points in metres (across, up)
-  // from the face centre, which looks along facing (radians, as headings).
-  const face = (px, py, pz, facing, points, rgb, shine, lift = .004) => {
-    const s = Math.sin(facing), c = Math.cos(facing), at = ([a, u]) => [px + c * a + s * lift, py + u, pz - s * a + c * lift];
-    for (let k = 1; k < points.length - 1; k++) { const a = at(points[0]), b = at(points[k]), d = at(points[k + 1]); quad(a, b, d, d, rgb, shine); }
-  };
-  const post = (x, z, height, rgb, r = .05) => { const y = world.surface(x, z); box(x, y + height / 2, z, 0, r, height / 2, r, rgb); return y; };
   // A sign: its own piece, built by draw(y) in world space and kept relative
   // to its foot, and an obstacle that breaks (falls) when hit.
   const sign = (id, x, z, height, draw) => {
@@ -77,7 +72,12 @@ export function buildRoadside(world, terrain, cx, cz) {
 
     // Guardrails, 6 m out: on the outside of tight bends, and wherever the
     // ground falls away more than 2.4 m beside the road. Runs under 20 m are
-    // dropped, and each runs on 8 m past where it is needed.
+    // dropped, and each runs on 8 m past where it is needed. The rail is the
+    // 8 m model end to end, on a grid measured along the road (so every
+    // chunk lays the same lengths): a length goes where all of it is wanted,
+    // bent to the road's line and laid on the ground under it, its beam's
+    // face (+z) toward the road. The chunk its middle stands in draws it;
+    // each 2 m of it is an obstacle of the chunk that stretch stands in.
     for (const side of [-1, 1]) {
       const STEP = 2, first = Math.floor(s0 / STEP), last = Math.ceil(s1 / STEP), need = [];
       for (let i = first; i <= last; i++) {
@@ -91,25 +91,35 @@ export function buildRoadside(world, terrain, cx, cz) {
         if ((j - i) * STEP >= 20) for (let k = Math.max(0, i - 4); k < Math.min(need.length, j + 4); k++) railed[k] = open((first + k) * STEP, 4);
         i = j;
       }
-      for (let i = 0; i < railed.length - 1; i++) {
-        if (!railed[i] || !railed[i + 1]) continue;
-        const sa = (first + i) * STEP, sb = sa + STEP, a = world.alongRoad(road, sa, side * (6.1 + w)), b = world.alongRoad(road, sb, side * (6.1 + w));
-        const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
-        if (!mine(mx, mz) || !clear(mx, mz, 7)) continue;
-        rest(mx, mz);
-        const ya = world.surface(a.x, a.z), yb = world.surface(b.x, b.z);
-        // The beam: a steel band with a fold, its face toward the road.
-        const nx = -Math.cos(a.heading) * side * .07, nz = Math.sin(a.heading) * side * .07;
-        quad([a.x, ya + .45, a.z], [b.x, yb + .45, b.z], [b.x + nx, yb + .61, b.z + nz], [a.x + nx, ya + .61, a.z + nz], RAIL);
-        quad([a.x + nx, ya + .61, a.z + nz], [b.x + nx, yb + .61, b.z + nz], [b.x, yb + .77, b.z], [a.x, ya + .77, a.z], RAIL);
-        quad([a.x, ya + .77, a.z], [b.x, yb + .77, b.z], [b.x - nx, yb + .77, b.z - nz], [a.x - nx, ya + .77, a.z - nz], RAIL);
-        if ((first + i) % 2 === 0) {
-          const post = world.alongRoad(road, sa, side * (6.25 + w));
-          box(post.x, ya + .37, post.z, post.heading, .05, .37, .05, STEEL);
-          // A reflector on every other post, on the beam's face toward the road.
-          if ((first + i) % 4 === 0) { const r = world.alongRoad(road, sa, side * (5.99 + w)); box(r.x, ya + .62, r.z, r.heading, .01, .035, .05, side > 0 ? WHITE : AMBER, 1); }
+      const rail = models.Guardrail_8m, steps = GUARDRAIL_LENGTH / STEP, line = side * (6.1 + w);
+      for (let piece = Math.ceil(first * STEP / GUARDRAIL_LENGTH); (piece + 1) * GUARDRAIL_LENGTH <= last * STEP; piece++) {
+        const from = piece * GUARDRAIL_LENGTH, at = piece * steps - first;
+        let wanted = true;
+        for (let j = 0; j <= steps; j++) wanted &&= railed[at + j];
+        if (!wanted) continue;
+        // The rail's line every 2 m, with the ground under it.
+        const posts = Array.from({ length: steps + 1 }, (_, j) => { const p = world.alongRoad(road, from + j * STEP, line); return { x: p.x, z: p.z, y: world.surface(p.x, p.z) }; });
+        const stretches = posts.slice(1).map((b, j) => ({ a: posts[j], b, x: (posts[j].x + b.x) / 2, z: (posts[j].z + b.z) / 2 }));
+        if (!stretches.every(stretch => clear(stretch.x, stretch.z, 7))) continue;
+        const middle = posts[steps / 2];
+        if (mine(middle.x, middle.z)) {
+          rest(middle.x, middle.z);
+          const { position: p, normal: n, color: rgb, retro } = rail, placed = new Map();
+          for (let i = 0; i < rail.count; i++) {
+            // Along the road from the length's middle (the model's +x runs
+            // with the road on this side, against it on the other), and in
+            // from the rail's line toward the road by the model's z.
+            const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], along = from + GUARDRAIL_LENGTH / 2 + x * side, key = x * 4096 + z;
+            const spot = placed.get(key) ?? placed.set(key, world.alongRoad(road, along, line - side * z)).get(key);
+            const t = Math.min(steps - 1e-6, Math.max(0, (along - from) / STEP)), j = Math.floor(t), ground = posts[j].y + (posts[j + 1].y - posts[j].y) * (t - j);
+            // (A post's foot goes 20 cm into the ground, so it stands in it where the ground dips between the ends.)
+            fixed.position.push(spot.x, ground + (y < .02 ? -.2 : y), spot.z);
+            const turn = spot.heading - side * Math.PI / 2, s = Math.sin(turn), c = Math.cos(turn), nx = n[i * 3], nz = n[i * 3 + 2];
+            fixed.normal.push(c * nx + s * nz, n[i * 3 + 1], -s * nx + c * nz);
+            fixed.color.push(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]); fixed.retro.push(retro[i]); fixed.groundDelta.push(delta);
+          }
         }
-        obstacles.push({ type: 'rail', ax: a.x, az: a.z, bx: b.x, bz: b.z, x: mx, z: mz, y: Math.min(ya, yb), h: .8, r: .12 });
+        for (const { a, b, x, z } of stretches) if (mine(x, z)) obstacles.push({ type: 'rail', ax: a.x, az: a.z, bx: b.x, bz: b.z, x, z, y: Math.min(a.y, b.y), h: .8, r: .12 });
       }
     }
 
@@ -120,35 +130,22 @@ export function buildRoadside(world, terrain, cx, cz) {
       if (Math.abs(curve) < SHARP || !open(s, 15)) continue;
       const side = -Math.sign(curve), at = world.alongRoad(road, s, side * (7.6 + w));
       if (!mine(at.x, at.z) || !clear(at.x, at.z, 9)) continue;
-      sign(`sign:${road.id}:${s}`, at.x, at.z, 2.1, y => {
-        post(at.x, at.z, 1.75, STEEL, .045);
-        box(at.x, y + 1.7, at.z, at.heading, .46, .4, .015, BLACK);
-        for (const facing of [at.heading, at.heading + Math.PI]) {
-          // Arrows point toward the inside of the bend, as seen by whoever faces the board.
-          const toward = facing === at.heading ? -side : side;
-          for (const off of [-.19, .19]) {
-            // Each chevron is two strokes meeting at its tip.
-            const tip = off + toward * .1, back = off - toward * .1, w = toward * .1, fx = at.x + Math.sin(facing) * .015, fz = at.z + Math.cos(facing) * .015;
-            face(fx, y + 1.7, fz, facing, [[back, .28], [tip, 0], [tip + w, 0], [back + w, .28]], YELLOW, 1);
-            face(fx, y + 1.7, fz, facing, [[tip, 0], [back, -.28], [back + w, -.28], [tip + w, 0]], YELLOW, 1);
-          }
-        }
-      });
+      // The board's two sides show the arrows opposite ways, so whoever
+      // faces it, from either direction, sees them point into the bend.
+      sign(`sign:${road.id}:${s}`, at.x, at.z, 2.1, y => stamp(side > 0 ? models.Chevron_Left : models.Chevron_Right, at.x, y, at.z, at.heading));
     }
 
     // White marker posts every 42 m on both sides, with a reflector facing
-    // each way (amber on the right, white on the left), except where a
-    // guardrail runs.
+    // each way: whichever way you drive, the posts on your right show amber
+    // and those on your left white. None where a guardrail runs.
     for (let s = 21; s < road.length - 21; s += 42) {
       if (s < s0 || s > s1 || road.kind === 'dirt') continue; // (tracks go without)
       for (const side of [-1, 1]) {
         const at = world.alongRoad(road, s, side * (6.4 + w));
         if (!mine(at.x, at.z) || world.roadAt(at.x, at.z).d < 5.8 || obstacles.some(o => o.type === 'rail' && Math.hypot(o.x - at.x, o.z - at.z) < 4)) continue;
         rest(at.x, at.z);
-        const y = world.surface(at.x, at.z);
-        box(at.x, y + .5, at.z, at.heading, .06, .5, .06, WHITE);
-        box(at.x, y + .86, at.z, at.heading, .062, .07, .062, BLACK);
-        box(at.x, y + .72, at.z, at.heading, .03, .05, .07, side > 0 ? WHITE : AMBER, 1);
+        // (Its front looks up the road, so those driving up the road see its back.)
+        stamp(side > 0 ? models.Marker_Amber : models.Marker_White, at.x, world.surface(at.x, at.z), at.z, at.heading);
       }
     }
   }
@@ -169,22 +166,7 @@ export function buildRoadside(world, terrain, cx, cz) {
       placed.push([at.x, at.z]);
       // It faces the cars coming toward the junction: a give-way triangle
       // at a roundabout, a stop sign otherwise.
-      sign(`sign:${arm.e.id}:${arm.start ? 'start' : 'end'}`, at.x, at.z, 3.1, y => {
-        post(at.x, at.z, 2.4, STEEL, .045);
-        const facing = arm.start ? at.heading : at.heading + Math.PI, fx = Math.sin(facing) * .02, fz = Math.cos(facing) * .02;
-        if (arm.ring) {
-          const triangle = r => [[-r, r * .58], [r, r * .58], [0, -r * 1.15]];
-          face(at.x, y + 2.5, at.z, facing, triangle(.68), RED, 1, .02);
-          face(at.x + fx * .1, y + 2.5, at.z + fz * .1, facing, triangle(.46), WHITE, 1, .024);
-          face(at.x - fx, y + 2.5, at.z - fz, facing + Math.PI, triangle(.68), STEEL, 0, .02);
-          return;
-        }
-        const ring = r => Array.from({ length: 8 }, (_, k) => [Math.cos((k + .5) * Math.PI / 4) * r, Math.sin((k + .5) * Math.PI / 4) * r]);
-        face(at.x, y + 2.5, at.z, facing, ring(.62), WHITE, 1, .02);
-        face(at.x + fx * .1, y + 2.5, at.z + fz * .1, facing, ring(.55), RED, 1, .024);
-        face(at.x - fx, y + 2.5, at.z - fz, facing + Math.PI, ring(.62), STEEL, 0, .02);
-        face(at.x, y + 2.5, at.z, facing, [[-.37, .085], [.37, .085], [.37, -.085], [-.37, -.085]], WHITE, 1, .028);
-      });
+      sign(`sign:${arm.e.id}:${arm.start ? 'start' : 'end'}`, at.x, at.z, 3.1, y => stamp(arm.ring ? models.Sign_Give_Way : models.Sign_Stop, at.x, y, at.z, arm.start ? at.heading : at.heading + Math.PI));
     }
     // A fingerpost (not at a lane's T junction), in the widest gap between neighbouring roads.
     if (junction.tee) continue;
@@ -197,13 +179,11 @@ export function buildRoadside(world, terrain, cx, cz) {
     // (At a roundabout it stands in the middle of the island.)
     const out = 13 + Math.max(...junction.arms.map(arm => arm.e.extra)), x = junction.ring ? junction.x : junction.x + Math.sin(mid) * out, z = junction.ring ? junction.z : junction.z + Math.cos(mid) * out;
     if (!mine(x, z) || (!junction.ring && world.roadAt(x, z).d < 7)) continue;
+    // The post, and a finger turned to point up each road (the first four), the first road's highest.
     sign(`sign:${junction.id}`, x, z, 3.3, y => {
-      post(x, z, 3.2, WHITE, .07);
-      junction.arms.slice(0, 4).forEach((arm, k) => {
-        const heading = Math.atan2(arm.dx, arm.dz), bx = x + arm.dx * .93, bz = z + arm.dz * .93, by = y + 2.95 - k * .4;
-        box(bx, by, bz, heading, .02, .15, .85, BOARD, 1);
-        box(x + arm.dx * 1.82, by, z + arm.dz * 1.82, heading + Math.PI / 4, .019, .14, .1, BOARD, 1);
-      });
+      const post = models.Junction_Fingerpost;
+      stamp(post, x, y, z, 0, post.parts.post);
+      junction.arms.slice(0, post.parts.fingers.length).forEach((arm, k) => stamp(post, x, y, z, Math.atan2(arm.dx, arm.dz) - post.parts.fingers[k].angle, post.parts.fingers[k].vertices));
     });
   }
 
