@@ -2508,6 +2508,11 @@ let reportedBoat = vehicle.boatMode, reportedFlying = vehicle.flying, reportedPl
 // 0.125 s, 0.4 s) left the view trailing behind the car's turns.
 const CAMERA_RATES = { atlas: { camera: 5, look: 8, fov: 2.45 }, roadster: { camera: 7, look: 13, fov: 4 }, lightcycle: { camera: 8, look: 13, fov: 4 } };
 const cameraRates = () => CAMERA_RATES[vehicle.kind] ?? CAMERA_RATES.atlas;
+// Seconds the chase camera and its aim trail the car at speed, times the
+// vehicle's framing scale: midway between the ATLAS's old loose follow (0.2 s,
+// 0.125 s), which left it far behind at speed, and the Roadster's old tight
+// one (0.04 s, 0.02 s to the same scale), which hardly fell back at all.
+const CAMERA_TRAIL = { camera: .111, look: .073 };
 function updateDesiredCamera(pose = vehicle) {
   vehiclePosition.set(pose.x, pose.y, pose.z);
   // In flight the camera follows the nose in three dimensions, so it stays
@@ -2526,15 +2531,20 @@ function updateDesiredCamera(pose = vehicle) {
     // Wings out, the camera pulls back and up so the whole span stays in view.
     const wings = pose.flight ?? 0;
     // The Roadster is as long as the ATLAS but under half its height: the
-    // camera closes in and drops, so it fills about as much of the view. It
-    // also stays close at speed: the follow below trails a target by speed ÷
-    // rate (20 m at 370 km/h), so the target leads the car by 80% of that,
-    // and only a little extra distance comes with speed.
-    const low = vehicle.kind !== 'atlas', cycle = vehicle.kind === 'lightcycle';
-    const distance = ((cameraMode === 1 ? 18 : 10.6 + Math.abs(pose.speed) * (low ? .008 : .027)) * (cycle ? .64 : low ? .7 : 1) + wings * (cameraMode === 1 ? 8 : 7) * (cycle ? .64 : 1)) * (compact ? 1.4 : 1);
+    // camera closes in and drops, so it fills about as much of the view (the
+    // Light Cycle likewise). Every vehicle then falls back the same way with
+    // speed: scale × (10.6 + 0.138 m per m/s), so each shrinks in the view by
+    // the same ratio at the same speed. 0.027 of that is in the target; the
+    // rest is the camera trailing its target by CAMERA_TRAIL seconds. The
+    // follow below trails by 1 ÷ rate on its own (0.2 s for the ATLAS, 0.14 s
+    // for the Roadster), so the target leads the car by the difference, and
+    // the aim likewise, reversing included.
+    const low = vehicle.kind !== 'atlas', cycle = vehicle.kind === 'lightcycle', scale = cycle ? .64 : low ? .7 : 1;
+    const distance = ((cameraMode === 1 ? 18 : 10.6 + Math.abs(pose.speed) * .027) * scale + wings * (cameraMode === 1 ? 8 : 7) * (cycle ? .64 : 1)) * (compact ? 1.4 : 1);
     desiredCamera.copy(vehiclePosition).addScaledVector(forward, -distance); desiredCamera.y += (cameraMode === 1 ? 10 : compact ? 5.8 : 4.7) * (cycle ? .64 : low ? .62 : 1) + wings * 2.2 * (cycle ? .64 : 1);
     look.copy(vehiclePosition).addScaledVector(forward, (cameraMode === 1 ? 5 : 7) + wings * 8 * (cycle ? .64 : 1)); look.y += cycle ? 1.1 : low ? .8 : 1.4;
-    if (low && started) { const rates = cameraRates(); desiredCamera.addScaledVector(forward, pose.speed * .8 / rates.camera); look.addScaledVector(forward, pose.speed * .8 / rates.look); }
+    const rates = cameraRates();
+    desiredCamera.addScaledVector(forward, pose.speed * (1 / rates.camera - scale * CAMERA_TRAIL.camera)); look.addScaledVector(forward, pose.speed * (1 / rates.look - scale * CAMERA_TRAIL.look));
   }
 }
 const viewAhead = new THREE.Vector3();
@@ -2647,7 +2657,7 @@ function render(dt) {
   const shake = pose.useAttitude && !reducedMotion ? vehicle.buffet || 0 : 0, beat = pose.time * 71;
   if (shake) { camera.position.x += shake * .05 * Math.sin(beat * 1.31); camera.position.y += shake * .07 * Math.sin(beat); }
   if (Math.abs(cameraBank) > 1e-4 || shake) camera.rotateZ(cameraBank + shake * .006 * Math.sin(beat * .83));
-  const targetFov = cameraMode === 2 ? 67 : 57 + (reducedMotion ? 0 : Math.min(Math.abs(pose.speed) * .15, vehicle.kind === 'roadster' ? 6 : 10) + (vehicle.neonBoost ? 6 : 0));
+  const targetFov = cameraMode === 2 ? 67 : 57 + (reducedMotion ? 0 : Math.min(Math.abs(pose.speed) * .15, 8) + (vehicle.neonBoost ? 6 : 0));
   const nextFov = followValue(camera.fov, previousTargetFov, targetFov, rates.fov, dt);
   previousTargetFov = targetFov;
   if (Math.abs(camera.fov - nextFov) > 1e-6) { camera.fov = nextFov; camera.updateProjectionMatrix(); }
