@@ -40,7 +40,8 @@ import { CHUNK, GRID, ROAD_HALF, FIXED_DT, featurePoint, clamp, mix, smoothstep,
 import { SNOW_LINE } from './landforms.mjs?v=climate-1';
 import { ROAD_MAP } from './roads.mjs?v=open-start-1';
 import { buildLandmark, cloneOwnedGeometry, landmarkStandinSteps, landmarkSwapDistance } from './scenery.mjs?v=flight-2';
-import { createMotionBlur } from './motion-blur.mjs?v=blur-3';
+import { createMotionBlur } from './motion-blur.mjs?v=blur-4';
+import { createSixteenBit, pixelGrid } from './sixteen-bit.mjs?v=16bit-1';
 
 const $ = id => document.getElementById(id);
 const coarse = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0;
@@ -56,11 +57,15 @@ if (coarse) document.body.classList.add('touch');
 const seedFromUrl = Number(new URLSearchParams(location.search).get('seed'));
 const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000;
 let seed = Number.isSafeInteger(seedFromUrl) && seedFromUrl > 0 ? seedFromUrl % 2147483647 || 1 : freshSeed();
-// Each mode remembers its own vehicle. The light cycle is exclusive to Synth.
+// The modes (the menu's mode buttons): the everyday world, synthwave's neon
+// sunset, and the everyday world as a 16-bit console would run it. Synth remembers
+// its own vehicle; the other two share one.
+const THEMES = ['normal', 'synthwave', '16bit'];
 const vehicleParam = new URLSearchParams(location.search).get('vehicle');
 let startTheme = new URLSearchParams(location.search).get('theme'), savedVehicles = {};
 if (!testMode) try { savedVehicles = JSON.parse(localStorage.getItem('endless-drive-settings') || '{}'); } catch {}
 startTheme ??= savedVehicles.theme;
+if (!THEMES.includes(startTheme)) startTheme = 'normal';
 const startSynth = startTheme === 'synthwave';
 let vehicleKind = vehicleForTheme(vehicleParam ?? (startSynth ? savedVehicles.synthVehicle : savedVehicles.vehicle), startSynth);
 let world = createWorld(seed);
@@ -204,15 +209,40 @@ scene.background = skyColor;
 // disappears into the sky instead of leaving a darker band on the skyline.
 const FOG_COLOR = new THREE.Color('#c8d1d3');
 scene.fog = new THREE.Fog(FOG_COLOR, 350, 1450);
-const CAMERA_FAR = 6400, SKY_RADIUS = 6000, STORM_CULL = 360; // m (the sky dome's radius is sky.mjs's)
+const CAMERA_FAR = 6400, SKY_RADIUS = 6000, STORM_CULL = 360, FAR_REACH = 1500; // m (the sky dome's radius is sky.mjs's; the far tier reaches 1.5 km at least)
 const camera = new THREE.PerspectiveCamera(57, innerWidth / innerHeight, .1, CAMERA_FAR);
 const motionBlur = createMotionBlur(renderer);
+// 16-bit mode (sixteen-bit.mjs): the drive as a 16-bit console would run it.
+// The canvas itself is about 224 rows of pixels (fitRenderer), and what such
+// a machine never drew is left out, whatever the Graphics setting: no
+// shadows, no grass, one water layer, the fewest rain and snow flakes, edges
+// unsmoothed, trees and rocks as their simple stand-ins from 60–75 m off
+// (swap, of the usual 260–340 m), and the land drawn only out to a fog a few
+// hundred metres off (further from the air). setTheme switches it.
+const sixteenBit = createSixteenBit(renderer);
+const SIXTEEN_BIT = { name: '16-bit', shadow: 0, farShadow: 0, grass: { density: 0, range: 36, fade: 16, blades: 'simple' }, swap: .22, fogNear: 140, fogFar: 380, fogNearAloft: 700, fogFarAloft: 1700 };
+let theme = 'normal', themeReady = false; // (ready: once everything applyQuality sets exists, at the end of this file)
+// The canvas: the window's size at the graphics level's share of the
+// screen's pixels, or 16-bit mode's few big ones (the last column and row may
+// reach a little past the window's edge, cut off there).
+function fitRenderer() {
+  if (theme === '16bit') {
+    const grid = pixelGrid(Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio)), shown = grid.pixel / devicePixelRatio;
+    renderer.setPixelRatio(1); renderer.setSize(grid.columns, grid.rows, false);
+    Object.assign(renderer.domElement.style, { width: `${grid.columns * shown}px`, height: `${grid.rows * shown}px` });
+    camera.aspect = grid.columns / grid.rows;
+  } else {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, levels[qualityLevel].pixelRatio)); renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+  }
+  camera.updateProjectionMatrix();
+}
 // The blur's target is drawn exactly as the screen is, except that three.js
 // hands over the fog and the clear (sky) colour in linear terms there: give
 // them their on-screen values in it too.
 for (const color of [scene.fog.color, skyColor]) {
   const getRGB = color.getRGB.bind(color);
-  color.getRGB = (target, colorSpace) => getRGB(target, motionBlur.drawing ? THREE.SRGBColorSpace : colorSpace);
+  color.getRGB = (target, colorSpace) => getRGB(target, motionBlur.drawing || sixteenBit.drawing ? THREE.SRGBColorSpace : colorSpace);
 }
 let drawStats = renderer.info.render; // the scene's draw calls and triangles this frame
 const hemisphere = new THREE.HemisphereLight('#b4cbe0', '#787257', 1.5);
@@ -346,16 +376,33 @@ function setSynthwave(on) {
   synthwave.on = on; synthLook.uSynth.value = on ? 1 : 0; world.setSynthwave(on);
   sky.setSynthwave(on); waterSystem.setColors(...(on ? SYNTH_WATER : []));
   weather.check = 0;
-  // The menus follow (style.css), and a phone's status bar with them.
+  // The menus follow (style.css).
   document.body.classList.toggle('synthwave', on);
-  document.querySelector('meta[name="theme-color"]').content = on ? '#14062a' : '#253d39';
-  $('themeLabel').textContent = on ? 'Normal mode' : 'Synth mode';
-  $('themeBtn').setAttribute('aria-label', on ? 'Play in normal mode' : 'Play in synth mode');
-  $('themeBtn').title = on ? 'Back to the everyday world: day and night, weather, pines' : 'Drive through an endless neon sunset';
   showroom.setSynthwave(on); syncTime();
   // The cars' paint and glass reflect its sky in place of the studio room.
   for (const loading of vehicleAssets.values()) loading.then(asset => asset.relight(on ? 'synthwave' : 'studio')).catch(() => {});
   if (regrow) beginWorldLoad(running);
+}
+// The mode: synthwave's world or the everyday one, as it is or as a 16-bit
+// console would run it (its canvas and what it leaves out: applyQuality). The menus follow (style.css), and a phone's status bar with
+// them; the two mode buttons offer the other two modes.
+const THEME_OFFERS = {
+  normal: { label: 'Normal mode', aria: 'Play in normal mode', title: 'Back to the everyday world: day and night, weather, pines' },
+  synthwave: { label: 'Synth mode', aria: 'Play in synth mode', title: 'Drive through an endless neon sunset' },
+  '16bit': { label: '16-bit mode', aria: 'Play in 16-bit mode', title: 'The whole drive as a 16-bit console would draw it' },
+};
+function setTheme(next) {
+  theme = next;
+  setSynthwave(theme === 'synthwave');
+  document.body.classList.toggle('sixteen-bit', theme === '16bit');
+  document.querySelector('meta[name="theme-color"]').content = { normal: '#253d39', synthwave: '#14062a', '16bit': '#1b1b3a' }[theme];
+  THEMES.filter(other => other !== theme).forEach((other, i) => {
+    const button = document.querySelectorAll('.mode-switch')[i], offer = THEME_OFFERS[other];
+    button.dataset.theme = other; button.querySelector('span').textContent = offer.label;
+    button.setAttribute('aria-label', offer.aria); button.title = offer.title;
+  });
+  if (themeReady) applyQuality(qualityLevel);
+  motionBlur.reset();
 }
 const roadLinesGlsl = `
       // Markings: edge lines (around a junction's corners), the centre line
@@ -507,7 +554,8 @@ function updateWeather(dt) {
 // chunks a detail map too (solid lines, dips, junctions), built in the
 // worker; its material holds those textures, and every tile shares one
 // shader program.
-const streamUniforms = { uStreamCenter: streamCenterUniform };
+// (uSwapScale: how far off props give way to their stand-ins, of the usual distance: applyQuality.)
+const swapScaleUniform = { value: 1 }, streamUniforms = { uStreamCenter: streamCenterUniform, uSwapScale: swapScaleUniform };
 const grass = createGrass(streamUniforms.uStreamCenter, levels[qualityLevel].grass, roadLook);
 const roadTexture = data => {
   const texture = new THREE.DataTexture(data, ROAD_MAP, ROAD_MAP, THREE.RGBAFormat);
@@ -807,7 +855,7 @@ function softenScenery(mat, mode = 'fade') {
   const own = mat.userData.compile; // a material's own additions (roadside reflectors)
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, streamUniforms, { uStandins: standinUniform }, tint ? { uSynth: synthLook.uSynth } : {});
-    shader.vertexShader = `attribute float groundDelta; ${swap ? 'attribute float swapAt; uniform float uStandins;' : ''} ${landmark ? 'attribute vec2 swapCenter;' : ''} ${tint ? 'uniform float uSynth; varying vec3 vSceneryTint;' : ''} uniform vec2 uStreamCenter; varying vec2 vSceneryXZ; varying float vSceneryCover;\n` + shader.vertexShader;
+    shader.vertexShader = `attribute float groundDelta; ${swap ? 'attribute float swapAt; uniform float uStandins, uSwapScale;' : ''} ${landmark ? 'attribute vec2 swapCenter;' : ''} ${tint ? 'uniform float uSynth; varying vec3 vSceneryTint;' : ''} uniform vec2 uStreamCenter; varying vec2 vSceneryXZ; varying float vSceneryCover;\n` + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
       vec4 sceneryPosition=vec4(transformed,1.0);
       vec4 sceneryOrigin=vec4(0.0,0.0,0.0,1.0);
@@ -824,7 +872,7 @@ function softenScenery(mat, mode = 'fade') {
       ${swap ? `// Opaque until the prop's swap distance (measured at its origin, exactly
       // as its stand-in measures it), then gone. Without a swapAt (0), always drawn.
       float sceneryDistance=distance(${landmark ? 'swapCenter' : '(modelMatrix*sceneryOrigin).xz'},uStreamCenter);
-      if(uStandins>.5){ vSceneryCover=3.0; if(swapAt>0.0&&sceneryDistance>swapAt) gl_Position=vec4(2.0,2.0,2.0,1.0); }
+      if(uStandins>.5){ vSceneryCover=3.0; if(swapAt>0.0&&sceneryDistance>swapAt*uSwapScale) gl_Position=vec4(2.0,2.0,2.0,1.0); }
       else vSceneryCover=3.0-smoothstep(220.0,350.0,sceneryDistance);` : ''}
       ${tint ? `vSceneryTint=swapAt>0.0?mix(${PROP_TINT_GLSL},vec3(1.0),uSynth):vec3(1.0);` : ''}`);
     shader.fragmentShader = `uniform vec2 uStreamCenter; varying vec2 vSceneryXZ; varying float vSceneryCover; ${tint ? 'varying vec3 vSceneryTint;' : ''}\n` + shader.fragmentShader;
@@ -855,7 +903,7 @@ function buildChunk({ cx, cz, ground: groundData, roadMap, roadInfo, river, brid
   const buildStart = performance.now();
   const group = new THREE.Group(); group.position.set(cx * CHUNK, 0, cz * CHUNK);
   props = props.filter(p => !world.brokenProps.has(p.id));
-  const propInstances = new Map();
+  const propInstances = new Map(), propMeshes = [];
   const ground = new THREE.Mesh(geometryFromData(groundData), terrainSurface(roadMap, CHUNK, roadInfo));
   ground.geometry.userData.owned = true;
   // The ground casts as well as receives: otherwise a tree's low-sun shadow
@@ -871,7 +919,7 @@ function buildChunk({ cx, cz, ground: groundData, roadMap, roadInfo, river, brid
       pointVec.set(p.x - cx * CHUNK, p.y - .08, p.z - cz * CHUNK); quaternion.setFromAxisAngle(upAxis, p.turn); scaleVec.setScalar(p.size); matrix.compose(pointVec, quaternion, scaleVec); mesh.setMatrixAt(i, matrix);
       if (p.id) { if (!propInstances.has(p.id)) propInstances.set(p.id, []); propInstances.get(p.id).push({ mesh, index: i }); }
     });
-    mesh.userData.swap = Float32Array.from(list, swapDistance);
+    mesh.userData.swap = Float32Array.from(list, swapDistance); propMeshes.push(mesh);
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.natureKind = variant === undefined || !countAsProp ? null : type; group.add(mesh);
   }
   for (const [kind, variants] of Object.entries(nature.variants)) {
@@ -945,7 +993,7 @@ function buildChunk({ cx, cz, ground: groundData, roadMap, roadInfo, river, brid
     // Placed at the origin; the group's offset is undone so its world-space vertices stay put.
     mesh.position.set(-cx * CHUNK, 0, -cz * CHUNK); group.add(mesh);
   }
-  scene.add(group); chunks.set(`${cx},${cz}`, { cx, cz, group, ground, grassMesh, riverMesh, props, barriers: roadside?.obstacles || [], signs, features, propInstances });
+  scene.add(group); chunks.set(`${cx},${cz}`, { cx, cz, group, ground, grassMesh, riverMesh, props, barriers: roadside?.obstacles || [], signs, features, propInstances, propMeshes });
 }
 // Signs knocked over: each is thrown about 20° over at once, the way the car
 // was going, then falls faster and faster about its foot, flat in 0.4 s.
@@ -1075,7 +1123,7 @@ let standinLooks = null;
 const standinMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .94 });
 standinMaterial.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, streamUniforms);
-  shader.vertexShader = 'attribute vec3 groundY; attribute float swapAt; uniform vec2 uStreamCenter;\n' + shader.vertexShader;
+  shader.vertexShader = 'attribute vec3 groundY; attribute float swapAt; uniform vec2 uStreamCenter; uniform float uSwapScale;\n' + shader.vertexShader;
   shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
     vec4 world = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
     float d = distance((modelMatrix * instanceMatrix[3]).xz, uStreamCenter);
@@ -1083,7 +1131,7 @@ standinMaterial.onBeforeCompile = shader => {
     world.y += mix(mix(groundY.x, groundY.y, smoothstep(220.0, 360.0, d)), groundY.z, smoothstep(${ULTRA_BLEND_START.toFixed(1)}, ${ULTRA_BLEND_END.toFixed(1)}, d));
     vec4 mvPosition = viewMatrix * world;
     // Drawn only beyond the prop's swap distance, where its real model stops.
-    gl_Position = d > swapAt ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);`);
+    gl_Position = d > swapAt * uSwapScale ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);`);
 };
 standinMaterial.customProgramCacheKey = () => 'standin-v1';
 // Synthwave's far cacti, rocks and boulders glow as their real models do on
@@ -1220,13 +1268,13 @@ function buildImpostors(tile, props) {
 const landmarkStandinMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 });
 landmarkStandinMaterial.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, streamUniforms);
-  shader.vertexShader = 'attribute vec2 groundDeltas; attribute vec2 swapCenter; attribute float swapAt; uniform vec2 uStreamCenter;\n' + shader.vertexShader;
+  shader.vertexShader = 'attribute vec2 groundDeltas; attribute vec2 swapCenter; attribute float swapAt; uniform vec2 uStreamCenter; uniform float uSwapScale;\n' + shader.vertexShader;
   shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
     vec4 world = modelMatrix * vec4(transformed, 1.0);
     float here = distance(world.xz, uStreamCenter), d = distance(swapCenter, uStreamCenter);
     world.y += mix(groundDeltas.x * smoothstep(220.0, 360.0, here), groundDeltas.y, smoothstep(${ULTRA_BLEND_START.toFixed(1)}, ${ULTRA_BLEND_END.toFixed(1)}, here));
     vec4 mvPosition = viewMatrix * world;
-    gl_Position = d > swapAt ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);`);
+    gl_Position = d > swapAt * uSwapScale ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);`);
 };
 landmarkStandinMaterial.customProgramCacheKey = () => 'landmark-standin-v1';
 const landmarkQueue = [];
@@ -1789,16 +1837,22 @@ function newWorld() {
 }
 function syncSeed() { $('seedTxt').textContent = String(seed).padStart(6, '0'); }
 $('startBtn').onclick = resume; $('pauseBtn').onclick = pause; $('newWorld').onclick = newWorld;
-// Synth mode / Normal mode, beside Start: switch the look (remembered). The
-// land around the car is rebuilt for it, and Start waits for you.
-$('themeBtn').onclick = () => {
-  const on = !synthwave.on;
-  settings.theme = on ? 'synthwave' : 'normal'; saveSettings();
-  setSynthwave(on); cycleTrail.clear();
-  switchVehicle(vehicleForTheme(on ? settings.synthVehicle : settings.vehicle, on));
+// The mode buttons, beside Start: each switches to another mode (remembered).
+// To or from synth mode the land around the car is rebuilt for it, the car
+// is that mode's own and the music moves on, and Start waits for you; 16-bit
+// mode only draws the everyday world another way.
+for (const button of document.querySelectorAll('.mode-switch')) button.onclick = () => {
+  const next = button.dataset.theme, synth = next === 'synthwave', wasSynth = synthwave.on;
+  if (!THEMES.includes(next) || next === theme) return;
+  settings.theme = next; saveSettings();
+  setTheme(next);
+  if (synth !== wasSynth) {
+    cycleTrail.clear();
+    switchVehicle(vehicleForTheme(synth ? settings.synthVehicle : settings.vehicle, synth));
+    if (audio?.music.playing) { audio.music.next(); setTimeout(syncTrack, 50); }
+  }
   syncSettings();
-  if (audio?.music.playing) { audio.music.next(); setTimeout(syncTrack, 50); }
-  toast(on ? 'Synth mode · an endless neon sunset' : 'Normal mode · day and night, weather and the wild');
+  toast({ normal: 'Normal mode · day and night, weather and the wild', synthwave: 'Synth mode · an endless neon sunset', '16bit': '16-bit mode · big pixels, few colours' }[next]);
 };
 function recover() {
   if (profiler.measure('recovery', () => recoverVehicle(vehicle, world))) { reportedFlying = vehicle.flying; streamWorld(); resetTiming(); resetCamera(); updateHUD(); toast('Back on your wheels.'); }
@@ -1882,7 +1936,7 @@ function switchVehicle(requested = null) {
 // game's canvas in place of the world while it's open, beside its ratings,
 // figures and special features. Some features can be shown on the model.
 const showroom = createShowroom(), garage = { open: false, index: 0, last: 0, pointer: null, x: 0, at: 0 };
-setSynthwave(startTheme === 'synthwave');
+setTheme(startTheme);
 const FEATURE_ICONS = {
   wheelie: 'M4 21a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0ZM7.5 17.5 16 6M19 2.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7ZM3 21h19',
   lean: 'M3 21h18M16 19 9 5M6 8c2-2.5 5-3.5 8-3M18 8c-1-1.8-2.3-3-4-3',
@@ -1897,7 +1951,16 @@ const FEATURE_ICONS = {
   wing: 'M3 16h18M5 16l1-6h12l1 6M4 10h16l-1-3H5l-1 3Z',
 };
 const garageKind = () => availableVehicles()[garage.index];
-const drawPlain = (target, view) => { if (screenMultisampled) { renderer.render(target, view); drawStats = renderer.info.render; } else { motionBlur.render(target, view, null, false); drawStats = motionBlur.stats; } };
+// A scene to the screen. In 16-bit mode: through its own small target
+// (never blurred). Otherwise through the motion blur where asked for
+// (blur; car is kept sharp, floorLift: see motion-blur.mjs); on computers
+// through its target either way.
+function present(target, view, car = null, blur = false, floorLift = 0) {
+  if (theme === '16bit') { sixteenBit.render(target, view); motionBlur.reset(); drawStats = sixteenBit.stats; }
+  else if (blur || !screenMultisampled) { motionBlur.render(target, view, car, blur, floorLift); drawStats = motionBlur.stats; }
+  else { renderer.render(target, view); motionBlur.reset(); drawStats = renderer.info.render; }
+}
+const drawPlain = (target, view) => present(target, view);
 function renderGarage() {
   const now = performance.now(), dt = Math.min(.1, (now - garage.last) / 1000);
   garage.last = now;
@@ -2053,11 +2116,16 @@ for (const dialog of [$('menu'), $('garage')]) dialog.addEventListener('keydown'
   if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 
+// The graphics level (levels[index]), or 16-bit mode's own in place of it.
 function applyQuality(index) {
   qualityLevel = index;
-  const level = levels[index];
-  renderer.setPixelRatio(Math.min(devicePixelRatio, level.pixelRatio));
-  if (sun.shadow.mapSize.x !== level.shadow) {
+  const sixteen = theme === '16bit', level = sixteen ? SIXTEEN_BIT : levels[index];
+  fitRenderer();
+  sun.castShadow = level.shadow > 0;
+  // 16-bit mode gives back what it doesn't draw with: the shadow maps and
+  // the motion blur's full-size targets (each is made again when next used).
+  if (sixteen) { for (const light of [sun, farSun, vehicleSun]) { light.shadow.map?.dispose(); light.shadow.map = null; } motionBlur.release(); }
+  if (level.shadow && sun.shadow.mapSize.x !== level.shadow) {
     sun.shadow.mapSize.setScalar(level.shadow);
     // Three.js only allocates the shadow target once; release it to resize.
     sun.shadow.map?.dispose(); sun.shadow.map = null;
@@ -2065,11 +2133,11 @@ function applyQuality(index) {
   setFarShadow(level.farShadow);
   grass.setQuality(level.grass);
   // Distant stand-ins are skipped on Low (real props fade out instead).
-  impostorsEnabled = index > 0; standinUniform.value = impostorsEnabled ? 1 : 0;
-  weatherFx.setDensity([.35, .6, .8, 1][index]); petals.setDensity([.35, .6, .8, 1][index]);
+  impostorsEnabled = index > 0 || sixteen; standinUniform.value = impostorsEnabled ? 1 : 0; swapScaleUniform.value = sixteen ? SIXTEEN_BIT.swap : 1;
+  weatherFx.setDensity(sixteen ? .35 : [.35, .6, .8, 1][index]); petals.setDensity(sixteen ? .35 : [.35, .6, .8, 1][index]);
   for (const tile of farTiles.values()) for (const mesh of tile.userData.impostors?.meshes ?? []) mesh.visible = impostorsEnabled;
   // Low draws one wave layer with no reflected clouds, sparkle or caustics.
-  waterSystem.setDetail(index > 0);
+  waterSystem.setDetail(index > 0 && !sixteen);
   syncSettings();
 }
 const qualityNames = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
@@ -2077,7 +2145,7 @@ const qualityNames = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' 
 const settingValue = (id, text) => { $(id).querySelector('b').textContent = text; };
 function syncSettings() {
   const level = levels[qualityLevel].name;
-  settingValue('qualityBtn', `${qualityNames[settings.quality]}${auto ? ` · ${level === 'medium+' ? 'Medium+' : qualityNames[level]}` : ''}`);
+  settingValue('qualityBtn', theme === '16bit' ? '16-bit' : `${qualityNames[settings.quality]}${auto ? ` · ${level === 'medium+' ? 'Medium+' : qualityNames[level]}` : ''}`);
   $('sensitivity').value = Math.round(settings.sensitivity * 100);
   $('sensitivityValue').textContent = `${Math.round(settings.sensitivity * 100)}%`;
   settingValue('tiltBtn', settings.tilt ? 'On' : 'Off'); $('tiltBtn').setAttribute('aria-pressed', String(settings.tilt));
@@ -2093,9 +2161,11 @@ function syncSettings() {
   if (copy) copy.innerHTML = cycle ? 'Your Light Cycle leaves a wall of light behind it.<br>F neon boost to 500 km/h · G fly · Q/E lean · ↓/↑ front lift.' : roadster ? 'Your Roadster skims lakes on its thrusters.<br>Hold F to hover, E to boost.' : 'Find a lake. Your car becomes a boat.<br>Press F (or FLY) and it takes to the sky.';
   $('menuFly').innerHTML = roadster ? '<kbd>F</kbd> HOVER' : cycle ? '<kbd>G</kbd> FLY' : '<kbd>F</kbd> FLY';
   settingValue('perfBtn', settings.perfMeter ? 'On' : 'Off'); $('perfBtn').setAttribute('aria-pressed', String(Boolean(settings.perfMeter)));
-  settingValue('blurBtn', !settings.motionBlur ? 'Off' : blurShed ? 'Off (Auto)' : 'On'); $('blurBtn').setAttribute('aria-pressed', String(settings.motionBlur && !blurShed));
+  const blurs = settings.motionBlur && !blurShed && theme !== '16bit'; // (16-bit mode never blurs)
+  settingValue('blurBtn', blurs ? 'On' : settings.motionBlur && blurShed ? 'Off (Auto)' : 'Off'); $('blurBtn').setAttribute('aria-pressed', String(blurs));
 }
 $('qualityBtn').onclick = () => {
+  if (theme === '16bit') { toast('16-bit mode has its own graphics · leave it to choose'); return; }
   settings.quality = QUALITY_PRESETS[(QUALITY_PRESETS.indexOf(settings.quality) + 1) % QUALITY_PRESETS.length];
   applyQuality(startQuality()); saveSettings();
   toast(settings.quality === 'auto' ? 'Auto graphics adjust to your device' : `${qualityNames[settings.quality]} graphics`);
@@ -2132,6 +2202,7 @@ addEventListener('pointerdown', e => { if (!$('settingsSheet').hidden && !e.targ
 // V or the header's ⇄ button switches cars mid-drive.
 $('switchBtn').onclick = () => { if (running) { switchVehicle(); renderer.domElement.focus({ preventScroll: true }); } };
 $('blurBtn').onclick = () => {
+  if (theme === '16bit') { toast('16-bit mode never blurs'); return; }
   // Pressed while Auto has it off, it comes back on (and Auto leaves it).
   settings.motionBlur = blurShed || !settings.motionBlur; blurShed = false; settings.motionBlurChosen = true; saveSettings(); syncSettings();
   toast(settings.motionBlur ? 'Motion blur on' : 'Motion blur off');
@@ -2472,7 +2543,15 @@ function render(dt) {
   if (garage.open) { renderGarage(); return; } // the showroom, in place of the world
   const pose = vehiclePresentation.sample(running ? accumulator / FIXED_DT : 1);
   streamUniforms.uStreamCenter.value.set(pose.x, pose.z);
-  for (const chunk of chunks.values()) grass.update(chunk.grassMesh, chunk.cx, chunk.cz, pose.x, pose.z);
+  // (In 16-bit mode, chunks whose every prop has given way to its stand-in
+  // skip their props' meshes altogether: all but the few around the car. The
+  // margin allows for the shader's centre lagging the car.)
+  const propReach = 340 * swapScaleUniform.value + 24;
+  for (const chunk of chunks.values()) {
+    grass.update(chunk.grassMesh, chunk.cx, chunk.cz, pose.x, pose.z);
+    const shown = swapScaleUniform.value >= 1 || Math.hypot(Math.max(chunk.cx * CHUNK - pose.x, 0, pose.x - (chunk.cx + 1) * CHUNK), Math.max(chunk.cz * CHUNK - pose.z, 0, pose.z - (chunk.cz + 1) * CHUNK)) < propReach;
+    for (const mesh of chunk.propMeshes) mesh.visible = shown;
+  }
   // Grass sways with the weather's wind (harder in a storm) and parts for the car.
   const breeze = Math.hypot(weather.gust.x, weather.gust.z) || 1, storm = 1 + .7 * Math.max(weather.rain, weather.snow, weather.sand, weather.blizzard);
   // The simulation clock, so pausing freezes the grass like everything else.
@@ -2588,8 +2667,11 @@ function render(dt) {
   // Synthwave keeps the far mountains in view, fading into pink only at the horizon.
   const clearNear = synthwave.on ? 500 + aloft * 900 : (350 + aloft * 900) * murk, clearFar = synthwave.on ? 4200 + aloft * 300 : (1450 + aloft * 2900) * (1 - .35 * cover);
   // (Negative: with the aerial haze and the low sun's warmth in it, see sky.mjs; not in synthwave.)
-  scene.fog.near = fogUniforms.uFogNear.value = (synthwave.on ? 1 : -1) * clearNear * (1.5 / clearNear) ** haze;
-  scene.fog.far = fogUniforms.uFogFar.value = clearFar * (stormFar / clearFar) ** haze;
+  // 16-bit mode draws the land only out to a fog of its own, a few hundred
+  // metres off (further from the air), where the weather's isn't closer.
+  const short = theme === '16bit', weatherNear = clearNear * (1.5 / clearNear) ** haze, weatherFar = clearFar * (stormFar / clearFar) ** haze;
+  scene.fog.near = fogUniforms.uFogNear.value = (synthwave.on ? 1 : -1) * (short ? Math.min(weatherNear, SIXTEEN_BIT.fogNear + aloft * SIXTEEN_BIT.fogNearAloft) : weatherNear);
+  scene.fog.far = fogUniforms.uFogFar.value = short ? Math.min(weatherFar, SIXTEEN_BIT.fogFar + aloft * SIXTEEN_BIT.fogFarAloft) : weatherFar;
   const near = cameraMode === 2 && running ? .1 : .1 + aloft * 1.4;
   // Inside a thick sandstorm or snowstorm nothing past the fog can be seen,
   // so nothing past it is drawn. The sky turns to plain dust (or snow) first (matching the fully fogged
@@ -2598,12 +2680,16 @@ function render(dt) {
   // in with it, and the far and horizon tiers (with their stand-ins), distant
   // water and cloud banks are skipped. Near chunks past the fog are culled by
   // the shorter range.
-  sky.setDust(1 - smoothstep(STORM_CULL, STORM_CULL * 2, scene.fog.far));
-  const stormCulled = scene.fog.far < STORM_CULL, far = stormCulled ? Math.ceil((scene.fog.far + 40) / 10) * 10 : CAMERA_FAR;
+  // (16-bit mode's own fog shortens the camera's range the same way, and
+  // while it is within the far tier's reach the horizon tier, distant water
+  // and cloud banks are skipped too; its sky stays.)
+  sky.setDust(1 - smoothstep(STORM_CULL, STORM_CULL * 2, weatherFar));
+  const stormCulled = weatherFar < STORM_CULL, closeIn = stormCulled || short && scene.fog.far <= FAR_REACH, far = stormCulled || short ? Math.ceil((scene.fog.far + 40) / 10) * 10 : CAMERA_FAR;
   if (Math.abs(camera.near - near) > .02 || camera.far !== far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
   sky.mesh.scale.setScalar(Math.min(1, far * .9 / SKY_RADIUS));
-  for (const tiles of [farTiles, ultraTiles]) for (const tile of tiles.values()) tile.visible = !stormCulled;
-  distantWater.visible = !stormCulled; cloudBanks.visible = !stormCulled && !synthwave.on;
+  for (const tile of farTiles.values()) tile.visible = !stormCulled;
+  for (const tile of ultraTiles.values()) tile.visible = !closeIn;
+  distantWater.visible = !closeIn; cloudBanks.visible = !closeIn && !synthwave.on;
   // The 96 m shadow map sits 18 m ahead of the car along the view, where the
   // ground is actually seen, so shadows fade in well ahead even at speed.
   camera.getWorldDirection(shadowAhead).setY(0);
@@ -2631,11 +2717,8 @@ function render(dt) {
   const renderStarted = performance.now();
   const timed = perfMeter.visible && gpuTimer;
   if (timed) gpuTimer.begin();
-  // Through the motion blur while driving or flying (on the menus nothing
-  // moves); on computers through its target either way.
-  const blur = settings.motionBlur && !blurShed && running;
-  if (blur || !screenMultisampled) { motionBlur.render(scene, camera, car.visible ? car : null, blur, Math.abs(Math.sin(bikeLean)) * .2); drawStats = motionBlur.stats; }
-  else { renderer.render(scene, camera); motionBlur.reset(); drawStats = renderer.info.render; }
+  // Through the motion blur while driving or flying (on the menus nothing moves).
+  present(scene, camera, car.visible ? car : null, settings.motionBlur && !blurShed && running, Math.abs(Math.sin(bikeLean)) * .2);
   if (timed) gpuTimer.end();
   profiler.record('renderCPU', performance.now() - renderStarted, testMode ? { time: pose.time, transform: pose.transform, wakes: waterSystem.wakeCount } : undefined);
 }
@@ -2648,7 +2731,7 @@ function frame(now) {
   if (document.hidden) return;
   if (running) profiler.record('frame', (now - (frame.lastNow || now)));
   // Auto quality reacts to sustained frame intervals while actually driving.
-  if (auto && running && !loading && drivable() && frame.lastNow) {
+  if (auto && theme !== '16bit' && running && !loading && drivable() && frame.lastNow) {
     const next = auto.sample(now - frame.lastNow, now);
     if (next !== null) { applyQuality(next); settings.autoLevel = next; saveSettings(); }
   }
@@ -2709,13 +2792,9 @@ function frame(now) {
   render(running ? dt : 0);
   const frameCPU = performance.now() - frameStarted;
   if (running) profiler.record('frameCPU', frameCPU);
-  if (perfMeter.visible) perfMeter.frame(frameCPU, now, { draws: drawStats.calls, triangles: drawStats.triangles, level: qualityNames[levels[qualityLevel].name] ?? 'Medium+', pixelRatio: renderer.getPixelRatio(), paused: !running }, gpuTimer ? gpuTimer.drain() : null);
+  if (perfMeter.visible) perfMeter.frame(frameCPU, now, { draws: drawStats.calls, triangles: drawStats.triangles, level: theme === '16bit' ? '16-bit' : qualityNames[levels[qualityLevel].name] ?? 'Medium+', pixelRatio: renderer.domElement.height / (innerHeight || 1), paused: !running }, gpuTimer ? gpuTimer.drain() : null);
 }
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-  // Moving between displays can change devicePixelRatio.
-  renderer.setPixelRatio(Math.min(devicePixelRatio, levels[qualityLevel].pixelRatio));
-});
+addEventListener('resize', fitRenderer); // (moving between displays can change devicePixelRatio too)
 // Phones drop the graphics context when you switch apps. Three.js rebuilds its
 // GPU state when the browser hands it back (geometry and textures re-upload
 // from memory; shadow maps and the blur's targets are redrawn every frame),
@@ -2729,6 +2808,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   toast('Graphics restored · pick up where you left off');
 });
 
+themeReady = true; if (theme === '16bit') applyQuality(qualityLevel);
 syncSeed(); syncSound(); syncSettings(); syncTime(); beginWorldLoad(); resetCamera(); updateHUD(); drawMap(); render(0);
 requestAnimationFrame(frame);
 
