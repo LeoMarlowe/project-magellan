@@ -377,7 +377,7 @@ export function createRoads({ seed, ground, mountainAt, woodlandAt = () => 0, we
     bounded(buckets, 1500); buckets.set(key, list);
     return list;
   }
-  const NONE = { d: 1e4, kind: null, extra: 0, x: 0, z: 0, heading: 0, level: 0, s: 0, id: null };
+  const NONE = { d: 1e4, kind: null, extra: 0, x: 0, z: 0, heading: 0, level: 0, s: 0, id: null, slipway: false, bridge: null, approach: null, od: 1e4, olevel: 0 };
   // The nearest road: distance, the nearest point on it, its heading
   // (radians, as the car's), its height there, and how far along it is.
   function roadAt(x, z, network = false) {
@@ -461,7 +461,7 @@ export function createRoads({ seed, ground, mountainAt, woodlandAt = () => 0, we
   function spurEdge(spec) {
     if (spurs.has(spec.id)) return spurs.get(spec.id);
     let result = null;
-    const at = roadAt(spec.from.x, spec.from.z, true), parent = at.id && roadsNear(at.x, at.z, 1, true).find(e => e.id === at.id);
+    const at = roadAt(spec.from.x, spec.from.z, true), parent = at.id && (edges.get(at.id) ?? roadsNear(at.x, at.z, 1, true).find(e => e.id === at.id));
     if (parent && at.d < 90) {
       const unit = parent.length / (parent.count - 1), [a, b] = endsOf(parent);
       // Clear of the junctions at its road's ends, and of bridges.
@@ -616,8 +616,8 @@ export function createRoads({ seed, ground, mountainAt, woodlandAt = () => 0, we
   }
   // Roundabouts: each ring is a closed road of its own, level with its junction.
   function ringsIn(x0, z0, x1, z1) {
-    const found = [];
-    for (let i = Math.floor((x0 - 40) / ROAD_CELL); i <= Math.floor((x1 + 40) / ROAD_CELL); i++) for (let j = Math.floor((z0 - 40) / ROAD_CELL); j <= Math.floor((z1 + 40) / ROAD_CELL); j++) {
+    const found = [], pad = ROAD_REACH + RING + 60;
+    for (let i = Math.floor((x0 - pad) / ROAD_CELL); i <= Math.floor((x1 + pad) / ROAD_CELL); i++) for (let j = Math.floor((z0 - pad) / ROAD_CELL); j <= Math.floor((z1 + pad) / ROAD_CELL); j++) {
       const junction = nodeAt(i, j) && junctionAt(`${i},${j}`);
       if (!junction?.ring || junction.x + RING < x0 - ROAD_REACH || junction.x - RING > x1 + ROAD_REACH || junction.z + RING < z0 - ROAD_REACH || junction.z - RING > z1 + ROAD_REACH) continue;
       if (!junction.ringEdge) {
@@ -658,7 +658,7 @@ export function createRoads({ seed, ground, mountainAt, woodlandAt = () => 0, we
   // lane lies left (right) of the centre line, 200 (55) where it gives way
   // to a roundabout.
   function roadMap(x0, z0, size, res = ROAD_MAP, near = true) {
-    const n = res * res, texel = size / res, nearest = new Float32Array(n).fill(12.75), other = new Float32Array(n).fill(25.5);
+    const n = res * res, texel = size / res, nearest = new Float32Array(n).fill(Infinity), other = new Float32Array(n).fill(25.5);
     const phase = new Float32Array(n), side = new Float32Array(n), owner = new Int32Array(n).fill(-1), reach = 25.5 + texel;
     const list = roadsNear(x0 + size / 2, z0 + size / 2, size * .75 + reach);
     list.forEach((e, ei) => {
@@ -674,7 +674,8 @@ export function createRoads({ seed, ground, mountainAt, woodlandAt = () => 0, we
           const d = Math.hypot(ax + dx * t - x, az + dz * t - z) - e.extra, q = j * res + i;
           if (owner[q] !== ei) {
             if (d >= nearest[q]) { other[q] = Math.min(other[q], d); continue; }
-            other[q] = Math.min(other[q], nearest[q]); owner[q] = ei;
+            if (owner[q] >= 0) other[q] = Math.min(other[q], nearest[q]);
+            owner[q] = ei;
           } else if (d >= nearest[q]) continue;
           nearest[q] = d; phase[q] = (k + t) * unit; side[q] = ((x - ax) * dz - (z - az) * dx) / len;
         }

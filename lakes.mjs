@@ -97,7 +97,7 @@ export function createLakes(seed, baseHeight, roadAt) {
         name: starter ? 'MIRROR LAKE' : 'THE LAKES' };
       rimLevel(pond);
     }
-    if (ponds.size >= 128) ponds.delete(ponds.keys().next().value);
+    if (ponds.size >= 256) ponds.delete(ponds.keys().next().value);
     ponds.set(key, pond); return pond;
   }
   function lakeAt(x, z) {

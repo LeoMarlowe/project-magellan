@@ -56,7 +56,7 @@ export function synthesizeEngine(sampleRate = 44100, cycles = 40) {
     const start = ((c * 8 + k) / 8 * cycle + (random() - .5) * .0014) * sampleRate;
     const amp = bank[k] * (.65 + random() * .7) * (random() < .05 ? .5 : 1), decay = .0012 + random() * .0012;
     for (let j = 0; j < span; j++) {
-      const u = j / sampleRate, i = (Math.round(start) + j) % length;
+      const u = j / sampleRate, i = ((Math.round(start) + j) % length + length) % length;
       samples[i] += amp * ((Math.exp(-u / decay) - Math.exp(-u / .0005)) * 1.6 + (random() * 2 - 1) * Math.exp(-u / .0015) * .08);
     }
   }
@@ -253,7 +253,7 @@ export function createVehicleAudio(context, output, capacity = 10) {
     source.buffer = buffers.get(type); source.playbackRate.value = rate; panner.pan.value = clamp(pan, -1, 1);
     source.connect(gain).connect(panner).connect(output); panner.connect(wet).connect(echo);
     const release = () => { source.disconnect(); gain.disconnect(); panner.disconnect(); wet.disconnect(); voices.delete(voice); };
-    const voice = { stop() { source.stop(); release(); } };
+    const voice = { stop() { source.onended = null; source.stop(); release(); } };
     source.onended = release; voices.add(voice); source.start(); played++;
   }
   // Big hits briefly push the engine down under them.
@@ -262,7 +262,7 @@ export function createVehicleAudio(context, output, capacity = 10) {
     engineBus.gain.cancelScheduledValues(t); engineBus.gain.setTargetAtTime(1 - .55 * power, t, .012); engineBus.gain.setTargetAtTime(1, t + .09, .25);
   }
 
-  let gear = 0, held = 0, burble = 0, lastTransform = null, lastFlight = 0, lastThump = 0, lastNeon = false, lastJumps = null; // null: not counted yet, so what came before makes no sound
+  let gear = 0, held = 0, burble = 0, lastTransform = null, lastFlight = 0, lastThump = -1, lastNeon = false, lastJumps = null; // null: not counted yet, so what came before makes no sound
   function update(s, dt) {
     const car = (1 - s.transform) * (1 - s.flight), boat = s.transform * (1 - s.flight), plane = s.flight;
     const v = Math.abs(s.speed), air = s.flying ? s.airspeed : v, load = Math.max(0, s.throttle);
@@ -351,8 +351,10 @@ export function createVehicleAudio(context, output, capacity = 10) {
   };
   function clear() {
     for (const voice of [...voices]) voice.stop();
-    burble = 0; held = 0; lastTransform = null; gear = 0; lastThump = 0; lastNeon = false; lastJumps = null;
-    for (const g of [engineGain, propGain, thrumGain, buffetGain, flutterDepth, rainGain, snowGain, galeGain, gritGain, windGain, roadGain, dirtGain, squealGain, jetGain, lapGain, motorGain, whineGain, gasGain, gasRoar, humGain, hubDepth, singGain, neonGain, neonDepth, neonAirGain, wallGain]) { g.gain.cancelScheduledValues(now()); g.gain.setValueAtTime(0, now()); }
+    burble = 0; held = 0; lastTransform = null; gear = 0; lastThump = -1; lastNeon = false; lastJumps = null;
+    const t = now();
+    engineBus.gain.cancelScheduledValues(t); engineBus.gain.setValueAtTime(1, t);
+    for (const g of [engineGain, propGain, propDepth, thrumGain, buffetGain, flutterDepth, rainGain, rainDepth, snowGain, snowDepth, galeGain, galeDepth, gritGain, windGain, gustDepth, roadGain, dirtGain, crunchDepth, squealGain, jetGain, lapGain, lapDepth, motorGain, whineGain, gasGain, gasRoar, humGain, hubDepth, singGain, neonGain, neonDepth, neonAirGain, wallGain]) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t); }
   }
   return { update, ...effects, clear, echo, get played() { return played; }, get playedBy() { return { ...playedBy }; }, get active() { return voices.size; }, get gear() { return gear; } };
 }

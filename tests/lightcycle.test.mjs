@@ -290,4 +290,14 @@ test('the garage shows the wall of light behind the bike on its turntable, and c
   run(TRAIL_LIFE / 3 + .1);
   assert.equal(trail.mesh.visible, false, 'switched off, it runs out in a couple of seconds');
   assert.equal(trail.mesh.position.z, 0);
+  // Plane preview pulls camera out to frame the wider wingspan (not clobbered by s.ride),
+  // counter-rotates floor contact patches against bank, and survives a 0×0 viewport.
+  let baseDist = 0, planeDist = 0, collapsedPos = null;
+  showroom.render((_, cam) => { baseDist = cam.position.length(); }, 1 / 60, view, area);
+  assert.equal(showroom.preview('plane'), 'plane');
+  run(3);
+  showroom.render((_, cam) => { planeDist = cam.position.length(); }, 1 / 60, view, area);
+  assert.ok(planeDist > baseDist * 1.1, `plane preview frames wider (${planeDist.toFixed(2)} > ${baseDist.toFixed(2)})`);
+  showroom.render((_, cam) => { collapsedPos = cam.position.clone(); }, 1 / 60, { width: 0, height: 0, pixels: 0 }, { left: 0, top: 0, right: 0, bottom: 0 });
+  assert.ok(Number.isFinite(collapsedPos.x) && Number.isFinite(collapsedPos.y) && Number.isFinite(collapsedPos.z), 'collapsed viewport stays finite');
 });

@@ -213,3 +213,20 @@ test('with the fans switched off it handles like any car: no steep climbs, no ex
   const world = createWorld(483921), car = roadster(world, 340, -210); car.fans = false;
   assert.ok(recoverVehicle(car, world)); assert.equal(car.fans, false);
 });
+
+test('skimming a river beneath a bridge keeps the Roadster over water with a flat gradient', () => {
+  const bridge = {
+    surface: (x, z, y = Infinity) => (y >= 8.5 ? 10 : -3),
+    gradient: (x, z, y = Infinity) => (y >= 8.5 ? { x: 0, z: .2 } : { x: 0, z: 0 }),
+    roadAt: (x, z) => ({ d: 0, x, z, level: 10, bridge: { level: 10 } }),
+    waterAt: () => ({ level: 0, depth: 3 }),
+    props: () => [],
+  };
+  const car = roadster(bridge, 0, 0, 0);
+  car.y = car.groundY = ROADSTER.waterGap + .06;
+  car.vz = 30;
+  for (let i = 0; i < 60; i++) stepVehicle(car, { up: true }, bridge, []);
+  assert.equal(car.overWater, true, 'remains over water under the bridge deck');
+  assert.ok(car.y < 1, `stays on river surface (y=${car.y}) rather than snapping to deck`);
+  assert.deepEqual(hoverWorld(bridge).gradient(0, 0, car.y), { x: 0, z: 0 });
+});

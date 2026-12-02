@@ -43,3 +43,8 @@ test('camera field of view follows a speed ramp independently of frame partition
     assert.ok(Math.abs(value - (67 - 5 / 2.45 * (1 - Math.exp(-2.45 * 2)))) < 1e-10);
   }
 });
+
+test('non-positive rate in followValue preserves the current value without NaN', () => {
+  assert.equal(followValue(57, 56, 62, 0, 1 / 60), 57);
+  assert.equal(followValue(57, 56, 62, -3, 1 / 60), 57);
+});

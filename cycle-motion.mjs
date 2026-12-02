@@ -35,7 +35,7 @@ export function skimWorld(world) {
       const ground = world.surface(x, z, y), water = world.waterAt?.(x, z);
       return water ? Math.max(ground, water.level + CYCLE_WATER_GAP) : ground;
     };
-    const gradient = (x, z) => world.waterAt?.(x, z) ? { x: (surface(x + 2, z) - surface(x - 2, z)) / 4, z: (surface(x, z + 2) - surface(x, z - 2)) / 4 } : world.gradient(x, z);
+    const gradient = (x, z, y) => world.waterAt?.(x, z) ? { x: (surface(x + 2, z, y) - surface(x - 2, z, y)) / 4, z: (surface(x, z + 2, y) - surface(x, z - 2, y)) / 4 } : world.gradient(x, z, y);
     view = Object.assign(Object.create(world), { surface, gradient });
     views.set(world, view);
   }

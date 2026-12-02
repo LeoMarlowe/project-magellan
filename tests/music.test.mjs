@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
-import { TRACKS, CROSSFADE, pickTrack, volumeGain } from '../music.mjs';
+import { TRACKS, CROSSFADE, pickTrack, volumeGain, createMusic } from '../music.mjs';
 
 // A repeatable stand-in for Math.random.
 const seeded = (seed = 7) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -51,4 +51,46 @@ test('the volume slider maps to a gain that rises smoothly from silence to full'
   assert.equal(volumeGain(-1), 0); assert.equal(volumeGain(2), 1);
   for (let v = .05; v <= 1; v += .05) assert.ok(volumeGain(v) > volumeGain(v - .05));
   assert.ok(Math.abs(20 * Math.log10(volumeGain(.5)) + 12) < .1, 'half the slider is about -12 dB');
+});
+
+test('rapid track switches and stop cancel pending crossfade timers so the active deck keeps playing', () => {
+  const timers = new Map();
+  let nextId = 1;
+  const origAudio = globalThis.Audio, origSet = globalThis.setTimeout, origClear = globalThis.clearTimeout;
+  const decks = [];
+  class FakeAudio {
+    constructor() { this.paused = true; this.currentTime = 0; this.src = ''; this.preload = ''; decks.push(this); }
+    addEventListener() {}
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
+  const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), connect: next => next });
+  const context = { currentTime: 0, createGain: node, createBiquadFilter: node, createMediaElementSource: node };
+  globalThis.Audio = FakeAudio;
+  globalThis.setTimeout = (fn) => { const id = nextId++; timers.set(id, fn); return id; };
+  globalThis.clearTimeout = (id) => { timers.delete(id); };
+  try {
+    const music = createMusic(context, node());
+    music.start();
+    assert.equal(timers.size, 1, 'one fade timer scheduled on start');
+    const firstTimer = [...timers.keys()][0];
+    // Rapidly switch back to the other deck before the first timer fires.
+    music.next();
+    assert.equal(timers.has(firstTimer), false, 'previous fade timer cancelled on next()');
+    assert.equal(timers.size, 1, 'only latest fade timer remains');
+    // Firing the remaining timer pauses only the inactive deck, leaving the active deck playing.
+    for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
+    assert.equal(music.playing, true, 'active deck stays playing after crossfade finishes');
+    // stop() cancels any pending fade timer and pauses both decks.
+    music.next();
+    assert.equal(timers.size, 1);
+    music.stop();
+    assert.equal(timers.size, 0, 'stop() cancels pending fade timer');
+    assert.ok(decks.every(d => d.paused));
+  } finally {
+    globalThis.Audio = origAudio;
+    globalThis.setTimeout = origSet;
+    globalThis.clearTimeout = origClear;
+  }
 });

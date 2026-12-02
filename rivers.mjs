@@ -7,6 +7,7 @@
 // where it crosses a dip, low banks hold the water in. Pure logic, shared by
 // the worker (terrain, water meshes) and the main thread (physics).
 import { hash, smoothstep, clamp } from './noise.mjs?v=terrain-1';
+import { lakeRadius } from './lakes.mjs?v=review-1';
 
 // A river ends at most 6 km from its mouth, on its sea's shore: seas further
 // than that beyond their shores have no rivers here.
@@ -50,7 +51,7 @@ export function createRivers({ seed, ground, wet, seasNear, mountainAt }) {
     // Walk out from the middle of the sea to its shore: the river's mouth.
     for (let k = 0; k < 200 && wet(x, z); k++) { x += ox * 20; z += oz * 20; }
     if (wet(x, z)) return null;
-    x -= ox * 30; z -= oz * 30; // start just inside the water
+    x -= ox * 30; z -= oz * 30; // start just inside the shore band
     const xs = [x], zs = [z];
     let dx = ox, dz = oz;
     for (let k = 1; k * STEP < length; k++) {
@@ -71,16 +72,24 @@ export function createRivers({ seed, ground, wet, seasNear, mountainAt }) {
       if (looped) break;
       xs.push(nx); zs.push(nz); x = nx; z = nz;
     }
-    const count = xs.length;
-    if (count < 40) return null; // under a kilometre: not worth a river
-    // Index 0 is the source; the last point is in the sea.
+    if (xs.length < 40) return null; // under a kilometre: not worth a river
+    // Index 0 is the source; the last point sits inside the sea's open water.
     xs.reverse(); zs.reverse();
+    // Extend the mouth straight through the sea's beach rim into deep water
+    // (sea basins cross lake.level around r ≈ 0.93) without shifting upstream paths.
+    let mx = xs[xs.length - 1], mz = zs[zs.length - 1];
+    for (let step = 0; step < 16 && lakeRadius(sea, mx, mz) > .85; step++) {
+      mx -= ox * STEP; mz -= oz * STEP;
+      xs.push(mx); zs.push(mz);
+    }
+    const count = xs.length;
     const points = new Float32Array(count * 2), level = new Float32Array(count), width = new Float32Array(count), depth = new Float32Array(count);
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let k = count - 1; k >= 0; k--) {
       const h = ground(xs[k], zs[k]);
-      // From the mouth upstream: rising at most 3%, never above the ground.
-      level[k] = k === count - 1 ? sea.level - .05 : Math.max(level[k + 1], Math.min(h - .8, level[k + 1] + STEP * .03));
+      // Inside the sea's shore band the estuary stays at sea level; upstream
+      // it rises at most 3%, never above the ground.
+      level[k] = k === count - 1 || lakeRadius(sea, xs[k], zs[k]) < 1.05 ? sea.level - .05 : Math.max(level[k + 1], Math.min(h - .8, level[k + 1] + STEP * .03));
       const fromSource = k * STEP, grown = smoothstep(0, 3000, fromSource);
       width[k] = 5 + 21 * grown; depth[k] = 1 + 2.4 * grown;
       points[k * 2] = xs[k]; points[k * 2 + 1] = zs[k];
@@ -102,7 +111,7 @@ export function createRivers({ seed, ground, wet, seasNear, mountainAt }) {
   function bucket(bx, bz) {
     const key = `${bx},${bz}`;
     if (buckets.has(key)) return buckets.get(key);
-    const pad = 15 + RIVER_REACH, x0 = bx * BUCKET - pad, z0 = bz * BUCKET - pad, x1 = (bx + 1) * BUCKET + pad, z1 = (bz + 1) * BUCKET + pad, list = [];
+    const pad = 25 + RIVER_REACH, x0 = bx * BUCKET - pad, z0 = bz * BUCKET - pad, x1 = (bx + 1) * BUCKET + pad, z1 = (bz + 1) * BUCKET + pad, list = [];
     for (const r of riversNear(bx * BUCKET + BUCKET / 2, bz * BUCKET + BUCKET / 2, BUCKET + pad)) for (let k = 0; k < r.count - 1; k++) {
       const ax = r.points[k * 2], az = r.points[k * 2 + 1], cx = r.points[k * 2 + 2], cz = r.points[k * 2 + 3];
       if (Math.max(ax, cx) < x0 || Math.min(ax, cx) > x1 || Math.max(az, cz) < z0 || Math.min(az, cz) > z1) continue;
@@ -133,7 +142,7 @@ export function createRivers({ seed, ground, wet, seasNear, mountainAt }) {
     if (!r) return h;
     const half = r.width / 2, valley = half + 10 + Math.min(RIVER_REACH, Math.abs(h - r.level) * 1.4);
     if (r.d > valley) return h;
-    const target = r.d < half ? r.level - r.depth * (1 - (r.d / half) ** 2) : r.level + .6 + (r.d - half) * .25;
+    const target = r.d < half ? r.level - r.depth * (1 - (r.d / half) ** 2) : r.level + smoothstep(half, half + 1, r.d) * .6 + (r.d - half) * .25;
     return h + (target - h) * (1 - smoothstep(half + 4, valley, r.d));
   }
   function prepare(x, z, radius, budgetMs) {

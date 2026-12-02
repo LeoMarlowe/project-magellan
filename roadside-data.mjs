@@ -9,7 +9,7 @@
 // the signs: each is its own small piece (positions from its foot), so a car
 // can knock it over. The models' reflective faces shine back in the
 // headlights. Guardrails and signs are also obstacles.
-import { CHUNK } from './world.mjs?v=flight-2';
+import { CHUNK } from './world.mjs?v=review-1';
 import { GUARDRAIL_LENGTH } from './roadside-models.mjs?v=field-1';
 
 const TIGHT = 1 / 170, SHARP = 1 / 110; // bend curvature (1/m) for guardrails, and for chevrons too
@@ -23,7 +23,7 @@ export function buildRoadside(world, terrain, cx, cz, models) {
   let out = fixed, origin = [0, 0, 0];
   // Distant terrain is coarser: each piece rides with the ground under its base.
   let delta = 0;
-  const rest = (x, z) => { delta = terrain.coarseSample(x, z).height - world.surface(x, z); };
+  const rest = (x, z) => { delta = (terrain.coarseHeight ? terrain.coarseHeight(x, z) : terrain.coarseSample(x, z).height) - world.surface(x, z); };
   // A model stood at a point, its front (+z) turned to heading (and its +x
   // to heading's right-hand side): all of it, or only these of its vertices.
   const stamp = (model, px, py, pz, heading, vertices = null) => {

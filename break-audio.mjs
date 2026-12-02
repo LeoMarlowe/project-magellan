@@ -40,7 +40,7 @@ export function createBreakAudio(context, output, capacity = 8, send = null) {
     source.connect(gain).connect(panner).connect(output);
     if (send) panner.connect(wet).connect(send);
     const release = () => { source.disconnect(); gain.disconnect(); panner.disconnect(); wet.disconnect(); voices.delete(voice); };
-    const voice = { stop() { source.stop(); release(); } };
+    const voice = { stop() { source.onended = null; source.stop(); release(); } };
     source.onended = release;
     voices.add(voice); source.start(); played++;
   }

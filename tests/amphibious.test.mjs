@@ -14,7 +14,7 @@ test('lake terrain and water regenerate deterministically after cache eviction',
   assert.equal(water.depth, water.level - world.surface(lake.x, lake.z));
   const lakes = createLakes(3, () => 10, () => ({ d: 150 }));
   const original = structuredClone(lakes.starter);
-  for (let i = 0; i < 150; i++) lakes.near(i * 840, i * 840, 0);
+  for (let i = 0; i < 300; i++) lakes.near(i * 840, i * 840, 0);
   assert.deepEqual(lakes.lakeAt(original.x, original.z), original);
   assert.deepEqual(world.starterLake, createWorld(3).starterLake);
   for (let cx = 0; cx < 4; cx++) for (let cz = 0; cz < 4; cz++) {
@@ -57,9 +57,9 @@ test('mountain lakes have closed downhill shores and leave nearby roads dry', ()
       const a = i * Math.PI / 32, unit = { x: lake.x + Math.sin(a) * lake.rx, z: lake.z + Math.cos(a) * lake.rz };
       const shape = 1 / lakeRadius(lake, unit.x, unit.z);
       const x = lake.x + Math.sin(a) * lake.rx * 1.019 * shape, z = lake.z + Math.cos(a) * lake.rz * 1.019 * shape;
-      // (A slipway cuts down through the bank into the water.)
-      const road = world.roadAt(x, z);
-      if (!(road.slipway && road.d < 13)) assert.ok(world.surface(x, z) > lake.level, `closed rim: ${seed} ${lake.id}`);
+      // (A slipway or a river mouth cuts down through the bank into the water.)
+      const road = world.roadAt(x, z), river = lake.sea ? world.riverAt(x, z) : null;
+      if (!(road.slipway && road.d < 13) && !(river && river.d < river.width / 2 + 4)) assert.ok(world.surface(x, z) > lake.level, `closed rim: ${seed} ${lake.id}`);
       if (lake.sea) continue;
       // Roads keep out of the water, except on bridges over rivers and the
       // slipways that run down into lakes.
@@ -134,4 +134,26 @@ test('a car driving off the coast into a sea becomes a boat and can cruise on it
   assert.equal(car.floating, false);
   advance(car, world, 60, { up: true });
   assert.equal(car.boatMode, true); assert.ok(car.boatDistance > 200, `boat distance ${car.boatDistance}`);
+});
+
+test('shallow water between 0.40 m and 0.55 m keeps boat mode floating and clears onDirt', () => {
+  let depth = 2;
+  const world = { surface: () => -depth, gradient: () => ({ x: 0, z: 0 }), roadAt: (x, z) => ({ x, z, d: 0, kind: 'dirt' }), props: () => [], waterAt: () => ({ level: 0, depth }) };
+  const car = createVehicle(world);
+  advance(car, world, 3, { up: true });
+  assert.equal(car.boatMode, true); assert.equal(car.transform, 1); assert.equal(car.floating, true); assert.equal(car.onDirt, false);
+  car.onDirt = true;
+  depth = .48; // inside the hysteresis band (0.40 < depth <= 0.55)
+  advance(car, world, .5, { up: true });
+  assert.equal(car.boatMode, true); assert.equal(car.floating, true, 'stays afloat across the shallow hysteresis band');
+  assert.equal(car.transform, 1); assert.equal(car.onDirt, false, 'floating clears onDirt');
+});
+
+test('recoverVehicle rescues a vehicle stranded in the middle of an open inland sea', () => {
+  const world = createWorld(3), sea = world.starterSea;
+  const car = createVehicle(world, sea.x, sea.z, 0);
+  assert.equal(car.floating, true);
+  assert.equal(recoverVehicle(car, world), true, 'finds dry shore from mid-sea');
+  assert.equal(world.waterAt(car.x, car.z), null, 'recovered onto dry land');
+  assert.equal(car.floating, false); assert.equal(car.transform, 0);
 });

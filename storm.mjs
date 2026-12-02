@@ -142,7 +142,7 @@ export function createThunder(context, output) {
     const data = synthesizeThunder(close, seed, context.sampleRate), buffer = context.createBuffer(1, data.length, context.sampleRate);
     buffer.copyToChannel(data, 0); return buffer;
   };
-  const near = [make(true, 101), make(true, 202)], far = [make(false, 303), make(false, 404)];
+  const near = [make(true, 101), make(true, 202)], far = [make(false, 303), make(false, 404)], voices = new Set();
   return {
     // Heard distance / 343 m/s after the flash: quieter, and duller (a lower
     // cutoff and a touch slower) the further off it struck. pan: −1 to 1.
@@ -155,8 +155,13 @@ export function createThunder(context, output) {
       gain.gain.value = .5 * Math.min(1, 500 / distance) ** .8;
       panner.pan.value = Math.max(-1, Math.min(1, pan)) * .7;
       source.connect(filter).connect(gain).connect(panner).connect(output);
+      const release = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); panner.disconnect(); voices.delete(voice); };
+      const voice = { stop() { source.onended = null; try { source.stop(); } catch {} release(); } };
+      source.onended = release;
+      voices.add(voice);
       source.start(context.currentTime + distance / SOUND);
-      source.onended = () => { source.disconnect(); panner.disconnect(); };
     },
+    clear() { for (const voice of [...voices]) voice.stop(); },
+    get active() { return voices.size; },
   };
 }

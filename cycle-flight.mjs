@@ -15,8 +15,8 @@
 // speed doing it, and no sharp stall, only more and more drag.
 // Deterministic fixed steps, shared by the game and the tests.
 import { rotate, attitudeFromEuler, setAttitude, qMul, qAxis, airDensity, airMotion, groundEffect, flightAxes, simpleAxes, climbOutAngle,
-  FLIGHT_TRANSFORM_SECONDS, SAFE_ALTITUDE, TAKEOFF_GRACE } from './flight-motion.mjs?v=flight-2';
-import { stepCycle, CYCLE_MAX_LEAN } from './cycle-motion.mjs?v=flight-2';
+  FLIGHT_TRANSFORM_SECONDS, SAFE_ALTITUDE, TAKEOFF_GRACE } from './flight-motion.mjs?v=review-1';
+import { stepCycle, CYCLE_MAX_LEAN } from './cycle-motion.mjs?v=review-1';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -127,7 +127,8 @@ export function cycleClearance(car, world) {
   let lowest = { depth: -Infinity };
   for (const point of [{ p: frame.wing(span), side: 1 }, { p: frame.wing(-span), side: -1 }, ...frame.points]) {
     const r = rotate(q, [point.p[0], point.p[1] - frame.pivot, point.p[2]]);
-    const depth = world.surface(car.x + r[0], car.z + r[2]) - (car.y + frame.pivot + r[1]);
+    const y = car.y + frame.pivot + r[1];
+    const depth = world.surface(car.x + r[0], car.z + r[2], y) - y;
     if (depth > lowest.depth) lowest = { depth, point };
   }
   return lowest;
@@ -155,7 +156,7 @@ function scrape(car, world) {
 function fly(car, input, world, dt, groundAt) {
   const simple = Boolean(input.simpleFlight);
   if (!simple) car.assistPath = null;
-  const below = groundAt(world, car.x, car.z, car.heading, undefined, 'lightcycle');
+  const below = groundAt(world, car.x, car.z, car.heading, car.y, 'lightcycle');
   // The neon charge is the afterburner's fuel; nothing forces it up here.
   car.skimming = false; stepCycle(car, input, dt);
   const { throttle, pitch: stick, roll, yaw, turn: arcadeTurn = 0 } = simple ? simpleAxes(car, input, dt, below) : flightAxes(input);
@@ -244,13 +245,13 @@ function fly(car, input, world, dt, groundAt) {
   const travelled = Math.hypot(car.x - oldX, car.z - oldZ);
   car.distance += travelled; car.flightDistance += travelled; car.airtime += dt;
   car.takeoff = Math.max(0, (car.takeoff || 0) - dt);
-  const water = world.waterAt?.(car.x, car.z), g = groundAt(world, car.x, car.z, car.heading, undefined, 'lightcycle');
+  const water = world.waterAt?.(car.x, car.z), g = groundAt(world, car.x, car.z, car.heading, car.y, 'lightcycle');
   car.groundY = g.y; car.waterDepth = water?.depth ?? 0; car.waterLevel = water?.level ?? null; car.overWater = Boolean(water) && water.level > g.y - 1;
   car.onRoad = car.onDirt = false;
   car.maxAltitude = Math.max(car.maxAltitude, car.y - g.y);
   // Upside down, the fins and the rider meet the ground before the belly can.
   if (car.y <= g.y && rotate([car.qx, car.qy, car.qz, car.qw], [0, 1, 0])[1] > 0) {
-    const slope = water ? null : world.gradient?.(car.x, car.z), over = Math.hypot(car.vx, car.vz) || 1;
+    const slope = water ? null : world.gradient?.(car.x, car.z, car.y), over = Math.hypot(car.vx, car.vz) || 1;
     touchdown(car, g.y, slope ? (slope.x * car.vx + slope.z * car.vz) / over : 0);
   } else scrape(car, world);
   return true;
@@ -270,11 +271,11 @@ export function stepCycleFlight(car, input, world, dt, groundAt) {
     if (car.grounded) {
       // Armed and fast enough: it leaps, carrying the rise of the ground it leaves.
       if (forward < CYCLE_LAUNCH_SPEED) return false;
-      const ground = groundAt(world, car.x, car.z, car.heading, undefined, 'lightcycle');
-      startFlying(car, LEAP + Math.max(0, -Math.tan(ground.pitch) * horizontal));
+      const ground = groundAt(world, car.x, car.z, car.heading, car.y, 'lightcycle');
+      startFlying(car, LEAP + clamp(-Math.tan(ground.pitch) * horizontal, 0, 28));
     } else {
       // Armed in the air, off a jump or a ramp: once it is well clear and fast enough to glide.
-      const clear = car.y - groundAt(world, car.x, car.z, car.heading, undefined, 'lightcycle').y > 1.2 || car.airtime > .45;
+      const clear = car.y - groundAt(world, car.x, car.z, car.heading, car.y, 'lightcycle').y > 1.2 || car.airtime > .45;
       if (!clear || horizontal < GLIDE_SPEED) return false;
       startFlying(car, car.vy);
     }

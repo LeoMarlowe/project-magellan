@@ -626,3 +626,39 @@ test('close to the ground the wing floats: it keeps more speed and sinks less th
   assert.ok(low.airspeed > up.airspeed + .02, `${low.airspeed} m/s in ground effect, ${up.airspeed} m/s above it`);
   assert.ok(low.vy > up.vy + .05, `sinking at ${-low.vy} m/s, against ${-up.vy} m/s`);
 });
+
+test('taxiing wing strikes follow current heading instead of a stale flight quaternion, and zero dt / zero quaternion stay finite', () => {
+  const land = { ...plain(), brokenProps: new Set(), breakProp: prop => land.brokenProps.add(prop.id) };
+  const car = createVehicle(land, 0, 0, Math.PI / 2);
+  // Wings out on the ground, heading east (+x), with stale flight quaternion still pointing north (heading 0).
+  Object.assign(car, { flightMode: true, flight: 1, flying: false, grounded: true, vx: 18, vz: 0, speed: 18 });
+  [car.qx, car.qy, car.qz, car.qw] = attitudeFromEuler(0, 0, 0);
+  // Left wing of an eastbound car (+local x) reaches toward -z; put a tree 2 m ahead and 3 m left.
+  const prop = { id: 'taxi-wing:tree', type: 'tree', x: 2, z: -3, y: 0, size: 1, h: 6, r: .3 };
+  for (let i = 0; i < 30; i++) stepVehicle(car, {}, land, [prop]);
+  assert.ok(land.brokenProps.has(prop.id), 'tree beside actual left wing is struck');
+  assert.ok(Math.abs(car.heading - Math.PI / 2) < .5, `heading deflects around east (${car.heading}) instead of snapping to stale north`);
+  // Degenerate inputs never produce NaN.
+  const edge = high(airborne(), 60);
+  Object.assign(edge, { qx: 0, qy: 0, qz: 0, qw: 0 });
+  stepVehicle(edge, { simpleFlight: true, up: true }, plain(), [], 0);
+  for (const key of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'qx', 'qy', 'qz', 'qw', 'heading', 'pitch', 'roll']) {
+    assert.ok(Number.isFinite(edge[key]), `finite ${key}`);
+  }
+});
+
+test('flying beneath a bridge deck uses car.y and does not snap onto the deck above', () => {
+  // Deck sits at y = 12 (for y >= 10.5 or y === undefined); river/ground sits at y = 0 below.
+  const bridge = {
+    surface: (x, z, y = Infinity) => (y >= 10.5 ? 12 : 0),
+    gradient: (x, z, y = Infinity) => ({ x: 0, z: 0 }),
+    roadAt: (x, z) => ({ d: 0, x, z, level: 12, bridge: { level: 12 } }),
+  };
+  const car = createVehicle(bridge, 0, 0, 0);
+  Object.assign(car, { flightMode: true, flight: 1, flying: true, grounded: false, y: 5, vx: 0, vy: 0, vz: 60, airspeed: 60, climbOut: false, takeoff: 0 });
+  [car.qx, car.qy, car.qz, car.qw] = attitudeFromEuler(0, 0, 0);
+  assert.ok(wingClearance(car, bridge).depth < 0, 'clearance checks surface under the bridge, not the deck above');
+  for (let i = 0; i < 60; i++) stepVehicle(car, { up: true }, bridge, []);
+  assert.equal(car.flying, true);
+  assert.ok(car.y < 10, `remained under the bridge deck (y=${car.y})`);
+});

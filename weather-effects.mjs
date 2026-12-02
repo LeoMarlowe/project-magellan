@@ -47,7 +47,7 @@ export function createWeatherEffects(scene) {
         // Streaks stretch with speed through the rain, as motion blur would:
         // about a metre falling past a parked car, several metres from a plane.
         float rush = length(uFall);
-        vec3 streak = uFall / rush * clamp(rush * .075, 1.0, 7.0) * (.75 + .5 * seed.w);
+        vec3 streak = uFall / max(rush, .001) * clamp(rush * .075, 1.0, 7.0) * (.75 + .5 * seed.w);
         p -= streak * end;
         float d = length(p);
         vAlpha = (1.0 - smoothstep(uBox.x * .3, uBox.x * .5, d)) * smoothstep(.6, 2.5, d) * (.5 + .5 * end) * (1.0 + smoothstep(15.0, 60.0, rush) * .6);
@@ -79,7 +79,7 @@ export function createWeatherEffects(scene) {
         float d = length(p);
         vAlpha = (1.0 - smoothstep(uBox.x * .3, uBox.x * .5, d)) * smoothstep(.4, 1.6, d);
         vec4 view = viewMatrix * vec4(p + cameraPosition, 1.0);
-        gl_PointSize = clamp((.11 + .09 * seed.w) * uScale / -view.z, 1.5, 22.0);
+        gl_PointSize = clamp((.11 + .09 * seed.w) * uScale / max(-view.z, .1), 1.5, 22.0);
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: `uniform float uStrength; uniform vec3 uLight; varying float vAlpha;
@@ -113,7 +113,9 @@ export function createWeatherEffects(scene) {
       void main(){
         // Each grain tumbles a little up and down as it blows along.
         float t = uTime * (1.5 + seed.w * 2.0) + seed.x * 50.0;
-        vec3 p = seed.xyz * uBox + uOffset * (.8 + .4 * seed.w) + vec3(0.0, sin(t) * .6, 0.0);
+        // Quantized to 0.1 steps so wrapping uOffset by 10× uBox preserves mod(p, uBox) seamlessly.
+        float grainSpeed = .8 + .1 * floor(seed.w * 4.999);
+        vec3 p = seed.xyz * uBox + uOffset * grainSpeed + vec3(0.0, sin(t) * .6, 0.0);
         p = mod(p - cameraPosition, uBox) - uBox * .5;
         float rush = length(uWind);
         vec3 streak = uWind / max(rush, .001) * clamp(rush * .06, .3, 4.0) * (.6 + .6 * seed.w);
@@ -141,7 +143,8 @@ export function createWeatherEffects(scene) {
     vertexShader: `attribute vec4 seed;
       uniform float uTime, uScale; uniform vec3 uOffset, uBox; varying float vAlpha; varying float vShade;
       void main(){
-        vec3 p = seed.xyz * uBox + uOffset * (.7 + .3 * seed.w);
+        float driftSpeed = .7 + .1 * floor(seed.w * 3.999);
+        vec3 p = seed.xyz * uBox + uOffset * driftSpeed;
         p = mod(p - cameraPosition, uBox) - uBox * .5;
         float d = length(p);
         // Each billow swells and thins over a few seconds, so the murk churns.
@@ -168,9 +171,9 @@ export function createWeatherEffects(scene) {
 
   let density = 1;
   const relative = new THREE.Vector3(), snowFall = new THREE.Vector3();
-  const advance = (offset, velocity, box, dt) => {
+  const advance = (offset, velocity, box, dt, period = 1) => {
     offset.addScaledVector(velocity, dt);
-    offset.set(offset.x % box.x, offset.y % box.y, offset.z % box.z);
+    offset.set(offset.x % (box.x * period), offset.y % (box.y * period), offset.z % (box.z * period));
   };
   return {
     // Rain, snow and sand amounts are 0–1 each (they cross-fade); cameraVelocity
@@ -200,8 +203,8 @@ export function createWeatherEffects(scene) {
         // Sand rides the wind itself (the gust is a storm's 15–25 m/s here),
         // with a slight lift off the ground.
         sandWind.value.set(relative.x, .6 + relative.y, relative.z);
-        advance(gritOffset.value, sandWind.value, GRIT_BOX, dt);
-        advance(billowOffset.value, sandWind.value, BILLOW_BOX, dt);
+        advance(gritOffset.value, sandWind.value, GRIT_BOX, dt, 10);
+        advance(billowOffset.value, sandWind.value, BILLOW_BOX, dt, 10);
         gritGeometry.setDrawRange(0, Math.round(GRIT * density * Math.min(1, .25 + sandAmount)) * 2);
         billowGeometry.setDrawRange(0, Math.round(BILLOWS * Math.min(1, .5 + density * .5) * Math.min(1, .3 + sandAmount)));
       }

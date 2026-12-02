@@ -145,7 +145,7 @@ export async function loadVehicleModel(renderer, kind = 'atlas', look = 'studio'
     if (next === look) return;
     look = next ?? look;
     reflections.dispose(); reflections = bakeReflections(renderer, look);
-    for (const material of materials.values()) { material.envMap = reflections.texture; material.needsUpdate = true; }
+    for (const material of reflective) { material.envMap = reflections.texture; material.needsUpdate = true; }
   }
   // How strongly the paint and glass reflect, as a share of the studio's
   // (1): the game dims it with the daylight and the weather, since the baked

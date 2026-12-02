@@ -14,18 +14,18 @@ export function createDust(scene, capacity = 240, opacity = .24) {
     transparent: true, depthWrite: false,
     uniforms: { uScale: { value: 600 }, uLight: { value: new THREE.Color(1, 1, 1) } },
     vertexShader: `attribute float size; attribute float alpha; attribute vec3 tint; uniform float uScale; varying float vAlpha; varying vec3 vTint;
-      void main(){ vec4 view=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*view; gl_PointSize=size*uScale/max(1.0,-view.z); vAlpha=alpha; vTint=tint; }`,
+      void main(){ if(alpha<=0.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=0.0; vAlpha=0.0; vTint=tint; return; } vec4 view=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*view; gl_PointSize=clamp(size*uScale/max(1.0,-view.z),0.0,220.0); vAlpha=alpha; vTint=tint; }`,
     fragmentShader: `uniform vec3 uLight; varying float vAlpha; varying vec3 vTint;
-      void main(){ vec2 c=gl_PointCoord-.5; float r=dot(c,c)*4.0; if(r>1.0) discard; gl_FragColor=vec4(vTint*uLight,vAlpha*(1.0-r)*(1.0-r)); }`,
+      void main(){ vec2 c=gl_PointCoord-.5; float r=dot(c,c)*4.0; if(r>1.0||vAlpha<=.001) discard; gl_FragColor=vec4(vTint*uLight,vAlpha*(1.0-r)*(1.0-r)); }`,
   });
   const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false; points.renderOrder = 2; points.name = 'Dust';
+  points.frustumCulled = false; points.renderOrder = 2; points.name = 'Dust'; points.visible = false;
   scene.add(points);
   const puffs = [];
-  let carry = 0, next = 0;
+  let carry = 0, next = 0, dirty = false;
   function add(puff) {
     if (puffs.length < capacity) puffs.push(puff); else puffs[next % capacity] = puff;
-    next++;
+    next++; dirty = true;
   }
   // A puff placed by another effect (the Roadster's thruster vapour).
   function puff(x, y, z, vx, vy, vz, life, grow, color) {
@@ -47,19 +47,29 @@ export function createDust(scene, capacity = 240, opacity = .24) {
           vx: car.vx * .25 + rx * side * 1.5 + jitter, vy: .8 + Math.abs(jitter) * 1.2, vz: car.vz * .25 + rz * side * 1.5 - jitter, age: 0, life: 1.4 + Math.abs(jitter), grow: .8 + speed * .012, r: color.r, g: color.g, b: color.b });
       }
     } else carry = 0;
+    let alive = 0;
     for (let i = 0; i < puffs.length; i++) {
       const p = puffs[i]; p.age += dt;
+      if (p.age >= p.life) continue;
       const drag = Math.exp(-2.2 * dt);
       p.vx *= drag; p.vz *= drag; p.vy *= Math.exp(-1.2 * dt);
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      const t = Math.min(1, p.age / p.life);
-      position[i * 3] = p.x; position[i * 3 + 1] = p.y; position[i * 3 + 2] = p.z;
-      size[i] = .6 + p.grow * 1.9 * Math.sqrt(t);
-      alpha[i] = t >= 1 ? 0 : opacity * Math.min(1, p.age * 8) * (1 - t);
-      tint[i * 3] = p.r; tint[i * 3 + 1] = p.g; tint[i * 3 + 2] = p.b;
+      const t = p.age / p.life;
+      puffs[alive] = p;
+      position[alive * 3] = p.x; position[alive * 3 + 1] = p.y; position[alive * 3 + 2] = p.z;
+      size[alive] = .6 + p.grow * 1.9 * Math.sqrt(t);
+      alpha[alive] = opacity * Math.min(1, p.age * 8) * (1 - t);
+      tint[alive * 3] = p.r; tint[alive * 3 + 1] = p.g; tint[alive * 3 + 2] = p.b;
+      alive++;
     }
-    geometry.setDrawRange(0, puffs.length);
-    for (const name of ['position', 'size', 'alpha', 'tint']) geometry.attributes[name].needsUpdate = true;
+    const had = puffs.length;
+    puffs.length = alive;
+    points.visible = alive > 0;
+    geometry.setDrawRange(0, alive);
+    if (alive > 0 || had > 0 || dirty) {
+      dirty = false;
+      for (const name of ['position', 'size', 'alpha', 'tint']) geometry.attributes[name].needsUpdate = true;
+    }
   }
-  return { update, puff, setLight: color => material.uniforms.uLight.value.copy(color), clear() { puffs.length = 0; carry = 0; geometry.setDrawRange(0, 0); }, get count() { return puffs.filter(p => p.age < p.life).length; } };
+  return { update, puff, setLight: color => material.uniforms.uLight.value.copy(color), clear() { puffs.length = 0; carry = 0; dirty = false; points.visible = false; geometry.setDrawRange(0, 0); }, get count() { return puffs.length; } };
 }

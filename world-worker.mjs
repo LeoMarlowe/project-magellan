@@ -1,24 +1,23 @@
-import { createWorld, CHUNK, GRID } from './world.mjs?v=flight-2';
-import { createTerrain, ULTRA_GRID } from './terrain.mjs?v=flight-2';
-import { buildGrass } from './grass-data.mjs?v=flight-2';
-import { buildWaterData, buildDistantWater, buildRiverWater } from './water-data.mjs?v=realism-1';
+import { createWorld, CHUNK, GRID } from './world.mjs?v=review-1';
+import { createTerrain, ULTRA_GRID } from './terrain.mjs?v=review-1';
+import { buildGrass } from './grass-data.mjs?v=review-1';
+import { buildWaterData, buildDistantWater, buildRiverWater } from './water-data.mjs?v=review-1';
 import { buildBridges } from './bridge-data.mjs?v=classes-2';
-import { buildRoadside } from './roadside-data.mjs?v=field-1';
+import { buildRoadside } from './roadside-data.mjs?v=review-1';
 import { loadRoadsideModels } from './roadside-models.mjs?v=field-1';
-import { FAR_SIZE, ULTRA_SIZE } from './streaming-layout.mjs?v=flight-2';
+import { FAR_SIZE, ULTRA_SIZE } from './streaming-layout.mjs?v=review-1';
 let world, terrain;
-// The roadside's models (roadside-models.mjs), fetched as the worker starts.
-// Jobs wait for them, in the order they came; if they can't be had, the near
-// chunks, which need them, say so.
-const roadsideModels = loadRoadsideModels((path, tag) => fetch(new URL(`./${path}?v=${tag}`, import.meta.url)).then(response => {
+// The roadside's models (roadside-models.mjs), fetched lazily only by the
+// worker lane that builds near chunks (Worker 1 handles far/horizon/water and
+// never blocks on roadside GLBs).
+let roadsideModels = null;
+const getRoadsideModels = () => roadsideModels ??= loadRoadsideModels((path, tag) => fetch(new URL(`./${path}?v=${tag}`, import.meta.url)).then(response => {
   if (!response.ok) throw new Error(`${path} could not be loaded (${response.status})`);
   return response.arrayBuffer();
 }));
-const settled = roadsideModels.then(() => {}, () => {});
 self.onmessage = async ({ data: job }) => {
-  await settled;
   try {
-    const models = job.kind === 'near' ? await roadsideModels : null;
+    const models = job.kind === 'near' ? await getRoadsideModels() : null;
     if (!world || world.seed !== job.seed) { world = createWorld(job.seed); terrain = createTerrain(world); }
     world.setSynthwave(Boolean(job.synthwave)); // its palms and open lakes (world.mjs)
     const start = performance.now();
@@ -59,7 +58,7 @@ self.onmessage = async ({ data: job }) => {
         for (const p of world.props(job.cx * 4 + dx, job.cz * 4 + dz)) {
           if (!['tree', 'cactus', 'rock', 'boulder', 'bush', 'outcrop'].includes(p.type)) continue;
           trees.id.push(p.id); trees.type.push(p.type); trees.variant.push(p.variant ?? -1); trees.x.push(p.x); trees.z.push(p.z); trees.size.push(p.size); trees.turn.push(p.turn);
-          trees.fineY.push(p.y); trees.coarseY.push(terrain.coarseSample(p.x, p.z).height); trees.ultraY.push(terrain.ultraSample(p.x, p.z).height);
+          trees.fineY.push(p.y); trees.coarseY.push(terrain.coarseHeight(p.x, p.z)); trees.ultraY.push(terrain.ultraHeight(p.x, p.z));
         }
       }
       result.trees = trees;

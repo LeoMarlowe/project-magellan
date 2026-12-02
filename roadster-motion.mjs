@@ -59,14 +59,14 @@ export function hoverWorld(world) {
       const ground = world.surface(x, z, y), water = world.waterAt?.(x, z);
       return water ? Math.max(ground, water.level + ROADSTER.waterGap) : ground;
     };
-    view = Object.assign(Object.create(world), { surface, gradient: (x, z) => ({ x: (surface(x + 2, z) - surface(x - 2, z)) / 4, z: (surface(x, z + 2) - surface(x, z - 2)) / 4 }) });
+    view = Object.assign(Object.create(world), { surface, gradient: (x, z, y) => ({ x: (surface(x + 2, z, y) - surface(x - 2, z, y)) / 4, z: (surface(x, z + 2, y) - surface(x, z - 2, y)) / 4 }) });
     views.set(world, view);
   }
   return view;
 }
-export function overWater(world, x, z) {
+export function overWater(world, x, z, y) {
   const water = world.waterAt?.(x, z);
-  return Boolean(water && water.level + ROADSTER.waterGap > world.surface(x, z));
+  return Boolean(water && water.level + ROADSTER.waterGap > world.surface(x, z, y));
 }
 
 // Throttle and brake. On the tyres: traction-limited at launch, then

@@ -1,13 +1,13 @@
-import { cycleState, stepCycle, cycleCarve, skimWorld, CYCLE_BOOST_SPEED, CYCLE_WATER_GAP } from './cycle-motion.mjs?v=flight-2';
+import { cycleState, stepCycle, cycleCarve, skimWorld, CYCLE_BOOST_SPEED, CYCLE_WATER_GAP } from './cycle-motion.mjs?v=review-1';
 // Shared, deterministic world and vehicle simulation. No browser or renderer required.
-import { createLakes, lakeRadius } from './lakes.mjs?v=open-start-1';
-import { createRoads, ROAD_HALF, ROAD_REACH, ROAD_CELL } from './roads.mjs?v=open-start-1';
-import { createRivers } from './rivers.mjs?v=rivers-1';
-import { stepAmphibious } from './amphibious-motion.mjs?v=open-start-1';
+import { createLakes, lakeRadius } from './lakes.mjs?v=review-1';
+import { createRoads, ROAD_HALF, ROAD_REACH, ROAD_CELL } from './roads.mjs?v=review-1';
+import { createRivers } from './rivers.mjs?v=review-1';
+import { stepAmphibious } from './amphibious-motion.mjs?v=review-1';
 import { controlAxis } from './controls.mjs?v=slider-1';
-import { stepFlight, wingStrikes } from './flight-motion.mjs?v=flight-2';
-import { stepCycleFlight, CYCLE_FRAME } from './cycle-flight.mjs?v=flight-2';
-import { ROADSTER, SUCTION, hoverWorld, overWater, roadsterAcceleration, roadsterDrag, fireThrusters, roadsterState } from './roadster-motion.mjs?v=steer-1';
+import { stepFlight, wingStrikes } from './flight-motion.mjs?v=review-1';
+import { stepCycleFlight, CYCLE_FRAME } from './cycle-flight.mjs?v=review-1';
+import { ROADSTER, SUCTION, hoverWorld, overWater, roadsterAcceleration, roadsterDrag, fireThrusters, roadsterState } from './roadster-motion.mjs?v=review-1';
 import { clamp, mix, smoothstep, hash, random, noise } from './noise.mjs?v=terrain-1';
 import { createLandforms, TREELINE, SNOW_LINE } from './landforms.mjs?v=climate-1';
 export { clamp, mix, smoothstep, hash, random, noise };
@@ -143,6 +143,7 @@ export function createWorld(seed) {
       // It ends 10 m short of the building, facing it.
       if (d > 20 && d < 170) spec = { id: `spur:${f.id}`, from: { x: road.x, z: road.z }, to: { x: f.x + (road.x - f.x) / d * 10, z: f.z + (road.z - f.z) / d * 10 }, water: null, kind: f.type === 'camp' ? 'dirt' : 'lane' };
     }
+    if (spurSpecs.size >= 2048) spurSpecs.delete(spurSpecs.keys().next().value);
     spurSpecs.set(f.id, spec);
     return spec;
   }
@@ -157,6 +158,7 @@ export function createWorld(seed) {
       while (t < d && lakeRadius(lake, road.x + ux * t, road.z + uz * t) > 1) t += 2;
       if (t > 12 && t < 400) spec = { id: `spur:${lake.id}`, from: { x: road.x, z: road.z }, to: { x: road.x + ux * (t + 24), z: road.z + uz * (t + 24) }, water: lake.level, kind: 'lane' };
     }
+    if (spurSpecs.size >= 2048) spurSpecs.delete(spurSpecs.keys().next().value);
     spurSpecs.set(lake.id, spec);
     return spec;
   }
@@ -225,17 +227,24 @@ export function createWorld(seed) {
     return h + rampLift(feature, x, z) + rampLift(starterRamp, x, z) + rampLift(twistRamp, x, z);
   }
   function computeHeight(x, z) {
-    // Rivers carve their channels and valleys, sparing the roads beside them
-    // and a bridge's approach embankments (not its span), then lakes and seas
-    // their basins. Last, a bridge's
-    // approaches and abutments are built back up to the road, so the deck
-    // meets the land at its own level; only the river's channel and banks
+    // Lakes and seas carve their basins first; rivers then cut their channels
+    // and valleys through the land and sea beaches (sparing roads and bridge
+    // approaches, and never building raised banks inside open sea water). Last,
+    // a bridge's approaches and abutments are built back up to the road, so the
+    // deck meets the land at its own level; only the river's channel and banks
     // stay open beneath it.
     const road = roadAt(x, z);
-    let h = baseHeight(x, z, road);
+    let h = lakes.carve(x, z, baseHeight(x, z, road));
     const spared = road.bridge ? 0 : road.approach && road.d < 14 ? 1 : 1 - smoothstep(6, 14, road.d);
-    if (spared < 1) h += (rivers.carve(x, z, h) - h) * (1 - spared);
-    h = lakes.carve(x, z, h);
+    if (spared < 1) {
+      let carved = rivers.carve(x, z, h);
+      const lake = lakes.lakeAt(x, z);
+      if (lake?.sea) {
+        const inSea = 1 - smoothstep(.9, 1.04, lakeRadius(lake, x, z));
+        if (inSea > 0) carved = mix(carved, Math.min(h, carved), inSea);
+      }
+      h += (carved - h) * (1 - spared);
+    }
     if (road.approach && road.d < 16) {
       const river = rivers.riverAt(x, z), open = river ? smoothstep(river.width / 2 + 1, river.width / 2 + 7, river.d) : 1;
       h += (road.level - h) * (1 - smoothstep(8, 16, road.d)) * open;
@@ -245,7 +254,13 @@ export function createWorld(seed) {
   // Ponds, lakes and seas in the Frostlands are frozen over, judged at the
   // middle so a lake is all ice or none of it. Rivers keep running, and in
   // synthwave (setSynthwave) every lake is open water.
-  const frozen = lake => !synthwave && (lake.frozen ??= frostAt(lake.x, lake.z) > .5);
+  const frozenLakes = new WeakMap();
+  const frozen = lake => {
+    if (synthwave) return false;
+    let isFrozen = frozenLakes.get(lake);
+    if (isFrozen === undefined) { isFrozen = frostAt(lake.x, lake.z) > .5; frozenLakes.set(lake, isFrozen); }
+    return isFrozen;
+  };
   // A lake's water here: undefined outside every basin, null on its dry bank.
   function lakeWater(x, z) {
     const lake = lakes.lakeAt(x, z);
@@ -303,7 +318,7 @@ export function createWorld(seed) {
     const lake = lakes.lakeAt(x, z);
     return lake && lake.level > ground && frozen(lake) && lakeRadius(lake, x, z) <= 1.02 ? lake.level : ground;
   }
-  function gradient(x, z) { return { x: (surface(x + 2, z) - surface(x - 2, z)) / 4, z: (surface(x, z + 2) - surface(x, z - 2)) / 4 }; }
+  function gradient(x, z, y = Infinity) { return { x: (surface(x + 2, z, y) - surface(x - 2, z, y)) / 4, z: (surface(x, z + 2, y) - surface(x, z - 2, y)) / 4 }; }
   // How far a point sits below the ground around it, in metres: positive in
   // hollows and valleys, negative on rises and ridges.
   function hollow(x, z, r = 24) { return (height(x + r, z) + height(x - r, z) + height(x, z + r) + height(x, z - r)) / 4 - height(x, z); }
@@ -556,7 +571,7 @@ export function stepVehicle(car, input, world, obstacles, dt = FIXED_DT) {
   if (roadster) {
     const water = world.waterAt?.(car.x, car.z);
     car.time += dt; car.waterDepth = water?.depth ?? 0; car.waterLevel = water?.level ?? null;
-    car.overWater = Boolean(water) && water.level + ROADSTER.waterGap > world.surface(car.x, car.z);
+    car.overWater = Boolean(water) && water.level + ROADSTER.waterGap > world.surface(car.x, car.z, car.y);
     world = hoverWorld(world);
     if (thrust.lifting && car.grounded) {
       car.grounded = false; car.coyote = 0; car.shadow = 0; car.shadowVy = 0; car.landLock = .2;
@@ -600,7 +615,7 @@ export function stepVehicle(car, input, world, obstacles, dt = FIXED_DT) {
   // Slopes: climbing lowers the top speed (the engine runs out of power), and
   // on faces steeper than about 47° the tyres lose their grip altogether, so
   // the car slides back rather than racing up a mountainside.
-  const slope = car.grounded ? world.gradient(car.x, car.z) : { x: 0, z: 0 }, rise = slope.x * fx + slope.z * fz;
+  const slope = car.grounded ? world.gradient(car.x, car.z, car.y) : { x: 0, z: 0 }, rise = slope.x * fx + slope.z * fz;
   const climbing = car.grounded ? smoothstep(.15, .9, rise * Math.sign(forward || throttle || 1)) : 0;
   // The Roadster's suction fans grip on land (not over water), when switched on.
   const suction = roadster && car.fans && car.grounded && !car.overWater;
@@ -679,7 +694,7 @@ export function stepVehicle(car, input, world, obstacles, dt = FIXED_DT) {
     const ax = (car.x - oldX) / moved * lead, az = (car.z - oldZ) / moved * lead, aheadX = 2 * car.x - oldX + ax, aheadZ = 2 * car.z - oldZ + az;
     const climb = world.surface(aheadX, aheadZ, car.y) - world.surface(oldX + ax, oldZ + az, car.y);
     if (climb > 1e-3 && climb > moved * 2 * (suction ? SUCTION.wall : 1.3) && !besideRamp(world, car.x, car.z)) {
-      const up = world.gradient(aheadX, aheadZ), steepness = Math.hypot(up.x, up.z) || 1, nx = up.x / steepness, nz = up.z / steepness, into = car.vx * nx + car.vz * nz;
+      const up = world.gradient(aheadX, aheadZ, car.y), steepness = Math.hypot(up.x, up.z) || 1, nx = up.x / steepness, nz = up.z / steepness, into = car.vx * nx + car.vz * nz;
       car.x = oldX; car.z = oldZ;
       if (into > 0) { car.vx -= nx * into; car.vz -= nz * into; car.impact = Math.max(car.impact, Math.min(.3, into * .012)); }
       g = groundAt(world, car.x, car.z, car.heading, car.y, car.kind);
@@ -759,19 +774,36 @@ export function recoverVehicle(car, world) {
     if (!propCache.has(key)) propCache.set(key, world.props(cx, cz));
     return propCache.get(key);
   };
-  for (let ring = 0; ring < 14; ring++) for (let i = 0; i < (ring ? 12 : 1); i++) {
-    const x = origin.x + Math.cos(i * Math.PI / 6) * ring * 3, z = origin.z + Math.sin(i * Math.PI / 6) * ring * 3;
-    if (world.waterAt?.(x, z)) continue;
+  const place = (x, z) => {
+    if (world.waterAt?.(x, z)) return false;
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
     const nearby = [];
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) nearby.push(...cachedProps(cx + dx, cz + dz));
-    if (nearby.some(o => o.r && Math.hypot(x - o.x, z - o.z) < o.r + 3)) continue;
+    if (nearby.some(o => o.r && Math.hypot(x - o.x, z - o.z) < o.r + 3)) return false;
     const slope = world.gradient(x, z);
-    if (Math.hypot(slope.x, slope.z) > .6) continue;
+    if (Math.hypot(slope.x, slope.z) > .6) return false;
     const { distance, bestAir, jumps, bestJump, landings, rolls, smashed, boatDistance, transformations, flights, flightDistance, maxAltitude, hops, boostTime, hoverTime, waterDistance, fans, neonCharge } = car;
     Object.assign(car, createVehicle(world, x, z, car.heading, car.kind), { distance, bestAir, jumps, bestJump, landings, rolls, smashed, boatDistance, transformations, flights, flightDistance, maxAltitude },
       car.kind === 'roadster' ? { hops, boostTime, hoverTime, waterDistance, fans } : car.kind === 'lightcycle' ? { neonCharge } : {});
     return true;
+  };
+  const search = (ox, oz, rings, step) => {
+    for (let ring = 0; ring < rings; ring++) for (let i = 0; i < (ring ? 12 : 1); i++) {
+      if (place(ox + Math.cos(i * Math.PI / 6) * ring * step, oz + Math.sin(i * Math.PI / 6) * ring * step)) return true;
+    }
+    return false;
+  };
+  if (search(origin.x, origin.z, 14, 3)) return true;
+  // Far out on an inland sea (no road nearby): step radially to the nearest dry shore.
+  const lake = world.lakeAt?.(car.x, car.z);
+  if (lake) {
+    let dx = car.x - lake.x, dz = car.z - lake.z, d = Math.hypot(dx, dz);
+    if (d < 1) { dx = 1; dz = 0; d = 1; }
+    const ux = dx / d, uz = dz / d;
+    for (let step = 0; step < 120; step++) {
+      const sx = car.x + ux * step * 16, sz = car.z + uz * step * 16;
+      if (lakeRadius(lake, sx, sz) >= 1.08 && search(sx, sz, 10, 4)) return true;
+    }
   }
   return false;
 }

@@ -257,3 +257,16 @@ test('nothing it can be flown into makes the numbers run away', () => {
   run(flat, a, input, 2); for (let i = 0; i < 2 / FIXED_DT; i++) stepVehicle(b, input, flat, []);
   assert.deepEqual([a.x, a.y, a.z, a.qw], [b.x, b.y, b.z, b.qw]);
 });
+
+test('flying the Light Cycle beneath a bridge deck stays under it without crashing onto the roadway', () => {
+  const bridge = {
+    surface: (x, z, y = Infinity) => (y >= 10.5 ? 12 : 0),
+    gradient: () => ({ x: 0, z: 0 }),
+    roadAt: (x, z) => ({ d: 0, x, z, level: 12, bridge: { level: 12 } }),
+  };
+  const car = jet(bridge, 80, 5);
+  assert.ok(cycleClearance(car, bridge).depth < 0, 'clearance checks ground beneath bridge');
+  run(bridge, car, { throttleUp: true }, .5);
+  assert.equal(car.flying, true); assert.equal(car.wingCrashes ?? 0, 0);
+  assert.ok(car.y < 10, `stayed beneath the deck (y=${car.y})`);
+});

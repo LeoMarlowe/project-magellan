@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './vendor/libs/meshopt_decoder.module.js';
-import { assembleSakura, SAKURA_URL } from './sakura-model.mjs?v=field-1';
+import { assembleSakura, SAKURA_URL } from './sakura-model.mjs?v=review-1';
 import { FIELD_TAG, fieldPropPath } from './field-props.mjs?v=field-1';
 
 export { fieldPropPath };

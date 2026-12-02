@@ -1,6 +1,6 @@
 // Arcade flight for the transforming ATLAS: deterministic fixed-step motion
 // shared by the game and the tests, with no renderer required.
-import { waterWave } from './lakes.mjs?v=open-start-1';
+import { waterWave } from './lakes.mjs?v=review-1';
 import { controlAxis } from './controls.mjs?v=slider-1';
 export const FLIGHT_TRANSFORM_SECONDS = 1.6;
 export const TAKEOFF_SPEED = 32; // m/s, 115 km/h: the propeller lifts it off here
@@ -130,7 +130,9 @@ export function eulerFromAttitude([x, y, z, w]) {
   return Math.abs(m23) < .9999999 ? { heading: Math.atan2(m13, m33), pitch, roll: Math.atan2(m21, m22) } : { heading: Math.atan2(-m31, m11), pitch, roll: 0 };
 }
 export function setAttitude(car, q) {
-  const n = Math.hypot(...q); [car.qx, car.qy, car.qz, car.qw] = q.map(v => v / n);
+  const n = Math.hypot(...q);
+  if (!(n > 0)) return;
+  [car.qx, car.qy, car.qz, car.qw] = q.map(v => v / n);
   Object.assign(car, eulerFromAttitude([car.qx, car.qy, car.qz, car.qw]));
 }
 
@@ -160,7 +162,7 @@ export function simpleAxes(car, input, dt, ground) {
   const height = car.y - ground.y;
   let wanted = climb * SIMPLE_CLIMB;
   if (!climb && car.climbOut) { if (height < SAFE_ALTITUDE) wanted = climbOutAngle(car, ground); else car.climbOut = false; }
-  const path = Math.asin(clamp(car.vy / speed, -1, 1)), rate = car.assistPath == null ? 0 : (path - car.assistPath) / dt;
+  const path = Math.asin(clamp(car.vy / speed, -1, 1)), rate = car.assistPath == null || !(dt > 0) ? 0 : (path - car.assistPath) / dt;
   car.assistPath = path;
   let error = bank + turn * SIMPLE_BANK; // turning left lowers the left wing (negative bank)
   error = Math.atan2(Math.sin(error), Math.cos(error));
@@ -213,7 +215,7 @@ function taxi(car, input, world, dt, groundAt) {
   const hx = Math.sin(car.heading), hz = Math.cos(car.heading);
   car.vx = hx * speed; car.vz = hz * speed; car.vy = 0;
   car.x += car.vx * dt; car.z += car.vz * dt;
-  const g = groundAt(world, car.x, car.z, car.heading);
+  const g = groundAt(world, car.x, car.z, car.heading, car.y);
   const level = water?.level ?? 0;
   // On water the hull climbs onto the step as it nears lift-off speed, like a
   // seaplane: riding at its normal depth, the nose-up rotation for take-off
@@ -234,7 +236,7 @@ function taxi(car, input, world, dt, groundAt) {
     // Taxiing follows the rising ground without storing its vertical speed.
     // Carry that motion into flight before rotating, so an uphill launch
     // neither points into the slope nor immediately falls back onto it.
-    car.vy = 1 + (onWater ? 0 : Math.max(0, -Math.tan(g.pitch) * speed));
+    car.vy = 1 + (onWater ? 0 : clamp(-Math.tan(g.pitch) * speed, 0, 28));
     startFlying(car, Math.atan2(car.vy, speed));
     car.airspeed = Math.hypot(speed + headwind, car.vy);
     rotateNose(car, -.16); car.climbOut = true;
@@ -304,7 +306,7 @@ function land(car, ground, water) {
 function fly(car, input, world, dt, groundAt) {
   const simple = Boolean(input.simpleFlight);
   if (!simple) car.assistPath = null;
-  const below = groundAt(world, car.x, car.z, car.heading);
+  const below = groundAt(world, car.x, car.z, car.heading, car.y);
   const { throttle, pitch, roll, yaw, turn: arcadeTurn = 0 } = simple ? simpleAxes(car, input, dt, below) : flightAxes(input);
   car.pushingDown = (simple ? controlAxis(input.pitchAxis, input.jump, input.brake) : pitch) < -.25; // the pilot, not the simple controls' own trim
   const wings = car.flight, oldX = car.x, oldZ = car.z;
@@ -416,15 +418,15 @@ function fly(car, input, world, dt, groundAt) {
   car.takeoff = Math.max(0, (car.takeoff || 0) - dt);
   retractHulls(car, dt);
   const water = world.waterAt?.(car.x, car.z), deep = water && water.depth > .9 ? water : null;
-  const g = groundAt(world, car.x, car.z, car.heading);
+  const g = groundAt(world, car.x, car.z, car.heading, car.y);
   const ground = deep ? Math.max(g.y, water.level - .52) : g.y;
   car.groundY = g.y; car.waterDepth = water?.depth ?? 0; car.waterLevel = water?.level ?? null;
   car.maxAltitude = Math.max(car.maxAltitude, car.y - g.y);
   if (car.y <= ground) {
-    const slope = deep ? null : world.gradient?.(car.x, car.z), speed = Math.hypot(car.vx, car.vz) || 1;
+    const slope = deep ? null : world.gradient?.(car.x, car.z, car.y), speed = Math.hypot(car.vx, car.vz) || 1;
     touchdown(car, ground, deep, slope ? (slope.x * car.vx + slope.z * car.vz) / speed : 0);
   }
-  else if (car.flying) scrape(car, world);
+  else if (car.flying) scrape(car, world, g.y);
   return true;
 }
 
@@ -452,7 +454,7 @@ export function wingClearance(car, world, frame = ATLAS_FRAME) {
   for (const point of extremities(car, frame)) {
     const r = rotate(q, [point.p[0], point.p[1] - PIVOT, point.p[2]]);
     const x = car.x + r[0], y = car.y + PIVOT + r[1], z = car.z + r[2];
-    const water = world.waterAt?.(x, z), floor = water ? water.level : world.surface(x, z);
+    const water = world.waterAt?.(x, z), floor = water ? water.level : world.surface(x, z, y);
     if (floor - y > lowest.depth) lowest = { depth: floor - y, point };
   }
   return lowest;
@@ -461,7 +463,7 @@ export function wingClearance(car, world, frame = ATLAS_FRAME) {
 // flight: the wings fold and it falls the rest of the way as the car, and
 // lands with the normal car (or, in deep water, boat) physics. It is lifted
 // just clear first, so nothing is left buried in the terrain.
-function scrape(car, world) {
+function scrape(car, world, groundY = world.surface(car.x, car.z, car.y)) {
   const { depth, point } = wingClearance(car, world);
   if (!(depth > 0)) return;
   car.y += depth;
@@ -471,7 +473,7 @@ function scrape(car, world) {
   // run if it is too slow to fly. Afterwards, a wingtip touch ends the flight.
   if (car.takeoff > 0) {
     car.vy = Math.max(car.vy, 0); car.impact = Math.max(car.impact, .08);
-    if (car.airspeed < TAKEOFF_SPEED) { backToTaxi(car, car.y, world.waterAt?.(car.x, car.z)); return; }
+    if (car.airspeed < TAKEOFF_SPEED) { backToTaxi(car, groundY, world.waterAt?.(car.x, car.z)); return; }
     if (point.side) setAttitude(car, qMul([car.qx, car.qy, car.qz, car.qw], qAxis(0, 0, point.side * .05)));
     else rotateNose(car, point.tail ? .04 : -.04);
     return;
@@ -497,7 +499,7 @@ export function stepFlight(car, input, world, dt, groundAt) {
     // barely lifts the wheels is still driving: only a real jump (well clear
     // of the ground, or in the air a while) becomes flight, so the hop's
     // landing is not taken for a touchdown that folds the wings.
-    const clear = !car.grounded && !car.floating && (car.y - groundAt(world, car.x, car.z, car.heading).y > 1.2 || car.airtime > .45);
+    const clear = !car.grounded && !car.floating && (car.y - groundAt(world, car.x, car.z, car.heading, car.y).y > 1.2 || car.airtime > .45);
     if (car.flightMode && car.flight >= .35 && clear) startFlying(car);
     else if (car.flightMode && car.flight === 1) { car.impact *= Math.exp(-8 * dt); return taxi(car, input, world, dt, groundAt); }
     else return false;
@@ -528,7 +530,7 @@ export function wingStrikes(car, obstacles, world, frame = ATLAS_FRAME) {
   const span = frame.span(car.flight), wingAt = frame.wing;
   let strikes = 0;
   for (const side of [1, -1]) { // +1 is the left wing (+x)
-    const q = [car.qx, car.qy, car.qz, car.qw];
+    const q = car.flying ? [car.qx, car.qy, car.qz, car.qw] : attitudeFromEuler(car.heading, car.pitch || 0, car.roll || 0);
     const root = worldPoint(car, q, wingAt(side * frame.root), frame.pivot), tip = worldPoint(car, q, wingAt(side * span), frame.pivot);
     const dx = tip[0] - root[0], dz = tip[2] - root[2], length2 = dx * dx + dz * dz || 1e-9;
     for (const o of obstacles) {
@@ -548,7 +550,8 @@ export function wingStrikes(car, obstacles, world, frame = ATLAS_FRAME) {
       car.vx *= scrub; car.vz *= scrub; car.vy *= scrub;
       // The drag on one wing swings the nose toward it and drops that wing.
       const yaw = side * effect.yaw * lever * (broke ? 1 : 1.6), roll = -side * effect.roll * lever * (broke ? 1 : 1.6);
-      setAttitude(car, qMul(q, qAxis(0, yaw, roll)));
+      if (car.flying) setAttitude(car, qMul(q, qAxis(0, yaw, roll)));
+      else car.heading += yaw;
       const turn = yaw * .5, c = Math.cos(turn), sn = Math.sin(turn); // the flight path bends a little too
       [car.vx, car.vz] = [car.vx * c + car.vz * sn, -car.vx * sn + car.vz * c];
       if (!broke) { // shoved clear of an unbroken boulder

@@ -81,3 +81,70 @@ test('horizon tiles cut out loaded far tiles, and far tiles meet them with ident
   // Every square is cut along its diagonal nearer in height, in the mesh and its index lists alike.
   assert.deepEqual([...ultraIndices(0, 0, () => false, horizon.split)], [...horizon.index]);
 });
+
+test('coarseHeight and ultraHeight match coarseSample and ultraSample exactly', () => {
+  const world = createWorld(100003), terrain = createTerrain(world);
+  for (const [x, z] of [[0, 0], [17.3, -42.8], [-191.5, 312.4], [960, -1440], [1488.2, 2305.7]]) {
+    assert.equal(terrain.coarseHeight(x, z), terrain.coarseSample(x, z).height, `coarse (${x}, ${z})`);
+    assert.equal(terrain.ultraHeight(x, z), terrain.ultraSample(x, z).height, `ultra (${x}, ${z})`);
+  }
+});
+
+test('dust retires expired puffs and skips idle uploads, petals clear resets slots, and shadow fade uses -1 drawRange', async () => {
+  const { createDust } = await import('../dust.mjs');
+  const { createPetals } = await import('../petals.mjs');
+  const { separateVehicleShadow } = await import('../shadow-fade.mjs');
+  const { createWeatherEffects } = await import('../weather-effects.mjs');
+
+  const scene = new THREE.Scene(), dust = createDust(scene, 16);
+  const points = scene.getObjectByName('Dust');
+  dust.puff(0, 0, 0, 1, 0, 0, .5, 1, new THREE.Color(1, 1, 1));
+  dust.update(.1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, heading: 0, grounded: true }, false, new THREE.Color(1, 1, 1), 720, 60);
+  assert.equal(dust.count, 1); assert.equal(points.visible, true);
+  dust.update(.5, { x: 0, y: 0, z: 0, vx: 0, vz: 0, heading: 0, grounded: true }, false, new THREE.Color(1, 1, 1), 720, 60);
+  assert.equal(dust.count, 0); assert.equal(points.visible, false);
+  const versionAfterExpire = points.geometry.attributes.position.version;
+  dust.update(.1, { x: 0, y: 0, z: 0, vx: 0, vz: 0, heading: 0, grounded: true }, false, new THREE.Color(1, 1, 1), 720, 60);
+  assert.equal(points.geometry.attributes.position.version, versionAfterExpire, 'no buffer re-upload once idle');
+
+  const petals = createPetals(scene);
+  petals.setTrees([{ id: 'sakura:1', x: 0, y: 0, z: 0, height: 8, gx: 0, gz: 0, water: -10 }]);
+  petals.update({ pixels: 720, fov: 60 }, .5);
+  assert.ok(petals.count > 0 && petals.points.visible);
+  petals.clear();
+  assert.equal(petals.count, 0); assert.equal(petals.points.visible, false);
+
+  const THREE_NS = await import('three');
+  const vehicleCam = new THREE_NS.OrthographicCamera();
+  const prevBefore = THREE_NS.Mesh.prototype.onBeforeShadow, prevAfter = THREE_NS.Mesh.prototype.onAfterShadow;
+  try {
+    const splitter = separateVehicleShadow(vehicleCam);
+    splitter.active = true;
+    const mesh = new THREE_NS.Mesh(new THREE_NS.BoxGeometry(), new THREE_NS.MeshBasicMaterial());
+    mesh.geometry.drawRange.count = 36;
+    mesh.onBeforeShadow(null, mesh, null, vehicleCam, mesh.geometry);
+    assert.equal(mesh.geometry.drawRange.count, -1, 'non-vehicle mesh skipped via -1 in vehicle shadow map');
+    mesh.onAfterShadow(null, mesh, null, vehicleCam, mesh.geometry);
+    assert.equal(mesh.geometry.drawRange.count, 36, 'drawRange restored after shadow pass');
+    mesh.geometry.dispose(); mesh.material.dispose();
+  } finally {
+    THREE_NS.Mesh.prototype.onBeforeShadow = prevBefore;
+    THREE_NS.Mesh.prototype.onAfterShadow = prevAfter;
+  }
+
+  const weatherScene = new THREE_NS.Scene(), weather = createWeatherEffects(weatherScene);
+  const rain = weatherScene.getObjectByName('Rain'), snow = weatherScene.getObjectByName('Snow');
+  assert.match(rain.material.vertexShader, /max\(rush,\s*\.001\)/);
+  assert.match(snow.material.vertexShader, /max\(-view\.z,\s*\.1\)/);
+  // Zero relative rain velocity (camera diving at rain fall speed) and sand wrap stay finite and exact.
+  weather.update({ rainAmount: 1, snowAmount: 0, sandAmount: 0, cameraVelocity: new THREE_NS.Vector3(0, -9, 0), gust: { x: 0, z: 0 }, pixels: 720, fov: 60 }, .5);
+  weather.update({ rainAmount: 0, snowAmount: 0, sandAmount: 1, cameraVelocity: new THREE_NS.Vector3(0, 0, 0), gust: { x: 25, z: -15 }, pixels: 720, fov: 60 }, 10);
+  const grit = weatherScene.getObjectByName('Sand'), billows = weatherScene.getObjectByName('SandBillows');
+  assert.equal(grit.material.uniforms.uOffset.value.x, 250, 'grit wraps on 10× box period (400 m), not 40 m');
+  weather.update({ rainAmount: 0, snowAmount: 0, sandAmount: 1, cameraVelocity: new THREE_NS.Vector3(0, 0, 0), gust: { x: 25, z: -15 }, pixels: 720, fov: 60 }, 10);
+  assert.equal(grit.material.uniforms.uOffset.value.x, 100, '500 m wraps cleanly to 100 m modulo 400 m');
+  for (const obj of [grit, billows]) {
+    const o = obj.material.uniforms.uOffset.value;
+    assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z), `${obj.name} offset finite`);
+  }
+});

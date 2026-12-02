@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SAKURA_HEIGHT } from './world.mjs?v=flight-2';
+import { SAKURA_HEIGHT } from './world.mjs?v=review-1';
 
 export const SAKURA_URL = new URL('./assets/nature/sakura-shoreline/shoreline-cherry.glb?v=shore-1', import.meta.url);
 const MESH_NAMES = ['Sakura_Trunk_Branches', 'Sakura_Blossom_Canopy'];

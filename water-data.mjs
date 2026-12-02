@@ -1,6 +1,6 @@
 // Typed arrays cross the worker boundary by transfer, with no terrain sampling
 // or large mesh-generation loops left on the animation thread.
-import { lakeExtent, lakeRadius } from './lakes.mjs?v=open-start-1';
+import { lakeExtent, lakeRadius } from './lakes.mjs?v=review-1';
 export function buildWaterData(world, lake, terrain = null) {
   // Irregular sea coasts reach past the nominal radii; cover their full extent.
   const reach = lake.shape.length ? lakeExtent(lake) / Math.max(lake.rx, lake.rz) * 1.06 : 1.03;
@@ -24,7 +24,7 @@ export function buildWaterData(world, lake, terrain = null) {
     const u = (x - lake.x) / lake.rx, v = (z - lake.z) / lake.rz, k = lakeRadius(lake, x, z) / (Math.hypot(u, v) || 1);
     lakeUV.set([u * k, v * k], i * 2);
     // Coarse terrain tiers under this vertex (see buildDistantWater).
-    groundY.set(terrain ? [terrain.coarseSample(x, z).height, terrain.ultraSample(x, z).height] : [lake.level - 1, lake.level - 1], i * 2);
+    groundY.set(terrain ? [terrain.coarseHeight ? terrain.coarseHeight(x, z) : terrain.coarseSample(x, z).height, terrain.ultraHeight ? terrain.ultraHeight(x, z) : terrain.ultraSample(x, z).height] : [lake.level - 1, lake.level - 1], i * 2);
   }
   for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
     const a = iz * (nx + 1) + ix, b = a + 1, c = a + nx + 1, d = c + 1;
@@ -48,7 +48,7 @@ export function buildDistantWater(world, terrain, x, z) {
     const vertex = (px, pz, u, v) => {
       position.push(px, lake.level + .012, pz); ice.push(frozen, reach);
       bedDepth.push(Math.max(.3, lake.level - world.groundSurface(px, pz))); lakeUV.push(u, v);
-      groundY.push(terrain.coarseSample(px, pz).height, terrain.ultraSample(px, pz).height);
+      groundY.push(terrain.coarseHeight ? terrain.coarseHeight(px, pz) : terrain.coarseSample(px, pz).height, terrain.ultraHeight ? terrain.ultraHeight(px, pz) : terrain.ultraSample(px, pz).height);
     };
     vertex(lake.x, lake.z, 0, 0);
     for (const r of RINGS) for (let i = 0; i < RIM; i++) {
@@ -112,7 +112,7 @@ export function buildRiverWater(world, terrain, x0, z0, size, tier, stride = 1) 
           // lakeUV: flow coordinates, the travel time from the source (as
           // metres at 1 m/s) and the distance across, for the ripples to drift along.
           position.push(px, r.level[q] + .012, pz); bedDepth.push(r.level[q] - world.groundSurface(px, pz)); lakeUV.push(times[q], t * half);
-          groundY.push(terrain.coarseSample(px, pz).height, terrain.ultraSample(px, pz).height);
+          groundY.push(terrain.coarseHeight ? terrain.coarseHeight(px, pz) : terrain.coarseSample(px, pz).height, terrain.ultraHeight ? terrain.ultraHeight(px, pz) : terrain.ultraSample(px, pz).height);
           const speed = riverSpeed(r, q);
           river.push(dx / len * speed, dz / len * speed, tier);
         }

@@ -54,7 +54,7 @@ export function createMusic(context, output, { base = 1, mood = () => ({}), url 
     context.createMediaElementSource(element).connect(gain).connect(rumble);
     return { element, gain, track: null };
   });
-  let active = 0, level = 0, playing = false, fading = false, started = 0;
+  let active = 0, level = 0, playing = false, fading = false, started = 0, fadeTimer = null;
 
   function load(deck, track) {
     deck.track = track;
@@ -64,13 +64,14 @@ export function createMusic(context, output, { base = 1, mood = () => ({}), url 
   function play(track, fade = CROSSFADE) {
     const from = decks[active], to = decks[1 - active];
     if (to.track !== track) load(to, track);
-    to.element.currentTime = 0;
+    try { to.element.currentTime = 0; } catch {}
     to.element.play().catch(() => {});
     const t = now();
     to.gain.gain.cancelScheduledValues(t); to.gain.gain.setValueAtTime(0, t); to.gain.gain.linearRampToValueAtTime(dB(track.level), t + fade);
     from.gain.gain.cancelScheduledValues(t); from.gain.gain.setValueAtTime(from.gain.gain.value, t); from.gain.gain.linearRampToValueAtTime(0, t + fade);
     const leaving = from.element;
-    setTimeout(() => { if (decks[active].element !== leaving) leaving.pause(); fading = false; }, fade * 1000 + 100);
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => { fadeTimer = null; if (decks[active].element !== leaving) leaving.pause(); fading = false; }, fade * 1000 + 100);
     active = 1 - active; fading = true; started++;
   }
   // As a track reaches its closing bars, the next one fades in over them.
@@ -98,7 +99,7 @@ export function createMusic(context, output, { base = 1, mood = () => ({}), url 
       play(first, 1.5);
     },
     // Stop where it is (the page is hidden); start() carries on from there.
-    stop() { playing = false; for (const deck of decks) deck.element.pause(); },
+    stop() { playing = false; fading = false; clearTimeout(fadeTimer); fadeTimer = null; for (const deck of decks) deck.element.pause(); },
     next() { if (playing) play(pickTrack(decks[active].track?.id, mood()), 1.5); },
     // 0–1 from the volume slider.
     setVolume(value) { level = volumeGain(value) * base; volume.gain.setTargetAtTime(level, now(), .05); },

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createTransformation, poseRoadsterWing, thrusterNozzles } from './vehicle-model.mjs?v=flight-3';
+import { createTransformation, poseRoadsterWing, thrusterNozzles } from './vehicle-model.mjs?v=review-1';
 import { createThrusterPlumes } from './thrusters.mjs?v=roadster-1';
 import { createCycleTrail, TRAIL_LIFE } from './cycle-trail.mjs?v=realism-1';
 
@@ -194,6 +194,7 @@ export function createShowroom() {
       for (const patch of s.patches) {
         patch.visible = shown > 0; patch.material.uniforms.uOpacity.value = (patch.userData.opacity ??= patch.material.uniforms.uOpacity.value) * shown;
         patch.position.y = (patch.userData.floor ??= patch.position.y) - lift; // and stay on the floor while they do
+        patch.rotation.z = -s.bank;
       }
     }
     s.model.scale.setScalar(1 - arrive * .08);
@@ -201,7 +202,7 @@ export function createShowroom() {
     // The camera eases toward the frame of the form being shown.
     let goal = s.base;
     for (const form of Object.values(s.forms)) if (form.progress > 0) goal = { radius: s.base.radius + (form.frame.radius - s.base.radius) * form.progress, y: s.base.y + (form.frame.y - s.base.y) * form.progress };
-    if (s.ride) goal = { radius: s.base.radius * (1 + s.ride.power * RIDE.pullBack), y: s.base.y }; // back a little, to see more of the wall
+    if (s.ride && s.ride.power > 0) goal = { radius: goal.radius * (1 + s.ride.power * RIDE.pullBack), y: goal.y }; // back a little, to see more of the wall
     const ease = 1 - Math.exp(-dt * 4);
     framing.radius += (goal.radius - framing.radius) * ease; framing.y += (goal.y + lift - framing.y) * ease;
     ring.scale.setScalar(s.base.radius * .92);
@@ -212,7 +213,7 @@ export function createShowroom() {
   // car is centred and fitted there.
   function render(draw, dt, view, area) {
     update(dt, view.pixels);
-    const { width, height } = view, areaWidth = area.right - area.left, areaHeight = area.bottom - area.top;
+    const width = Math.max(1, view.width), height = Math.max(1, view.height), areaWidth = Math.max(1, area.right - area.left), areaHeight = Math.max(1, area.bottom - area.top);
     camera.aspect = width / height;
     camera.setViewOffset(width, height, width / 2 - (area.left + area.right) / 2, height / 2 - (area.top + area.bottom) / 2, width, height);
     // Fit the car's bounding sphere in that area, both ways.

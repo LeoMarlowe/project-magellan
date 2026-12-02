@@ -1,45 +1,45 @@
 import { createCycleTrail, createWaterSpray } from './cycle-trail.mjs?v=realism-1';
-import { skimWorld, CYCLE_MAX_LEAN } from './cycle-motion.mjs?v=flight-2';
-import { createTerrain } from './terrain.mjs?v=flight-2';
-import { createWater } from './water.mjs?v=realism-1';
-import { FAR_SIZE, FAR_VIEW, NEAR_VIEW, ULTRA_SIZE, ULTRA_VIEW, ULTRA_BLEND_START, ULTRA_BLEND_END, farIndices, farCoverage, ultraIndices, ultraCoverage } from './streaming-layout.mjs?v=flight-2';
-import { loadVehicleModel, poseRoadsterWing, VEHICLE_NAMES } from './vehicle-model.mjs?v=flight-3';
-import { createShowroom } from './garage.mjs?v=flight-3';
+import { skimWorld, CYCLE_MAX_LEAN } from './cycle-motion.mjs?v=review-1';
+import { createTerrain } from './terrain.mjs?v=review-1';
+import { createWater } from './water.mjs?v=review-1';
+import { FAR_SIZE, FAR_VIEW, NEAR_VIEW, ULTRA_SIZE, ULTRA_VIEW, ULTRA_BLEND_START, ULTRA_BLEND_END, farIndices, farCoverage, ultraIndices, ultraCoverage } from './streaming-layout.mjs?v=review-1';
+import { loadVehicleModel, poseRoadsterWing, VEHICLE_NAMES } from './vehicle-model.mjs?v=review-1';
+import { createShowroom } from './garage.mjs?v=review-1';
 import { vehicleOrder, vehicleForTheme, VEHICLE_SPECS, PREVIEWS } from './vehicle-specs.mjs?v=flight-2';
 import { createProfiler } from './profiling.mjs?v=timing-1';
-import { createDebris } from './debris.mjs?v=flight-2';
-import { createDust } from './dust.mjs?v=lightcycle-3';
+import { createDebris } from './debris.mjs?v=review-1';
+import { createDust } from './dust.mjs?v=review-1';
 import { createThrusterPlumes, createVapour } from './thrusters.mjs?v=roadster-1';
-import { ROADSTER, hoverWorld } from './roadster-motion.mjs?v=steer-1';
+import { ROADSTER, hoverWorld } from './roadster-motion.mjs?v=review-1';
 import { createVehiclePresentation } from './vehicle-presentation.mjs?v=flight-2';
-import { followTarget, followValue } from './camera-motion.mjs?v=grass-1';
+import { followTarget, followValue } from './camera-motion.mjs?v=review-1';
 import { createTreeBreakage } from './tree-breakage.mjs?v=realism-1';
-import { loadNatureLibrary, palmMaterial } from './nature-models.mjs?v=field-1';
-import { keepCoverage } from './sakura-model.mjs?v=field-1';
-import { createBreakAudio } from './break-audio.mjs?v=sound-2';
-import { createVehicleAudio } from './vehicle-audio.mjs?v=flight-4';
-import { createMusic, volumeGain } from './music.mjs?v=synth-1';
-import { installSunShadowFade, separateVehicleShadow } from './shadow-fade.mjs?v=shadow-2';
-import { createGrass } from './grass.mjs?v=flight-2';
+import { loadNatureLibrary, palmMaterial } from './nature-models.mjs?v=review-1';
+import { keepCoverage } from './sakura-model.mjs?v=review-1';
+import { createBreakAudio } from './break-audio.mjs?v=review-1';
+import { createVehicleAudio } from './vehicle-audio.mjs?v=review-1';
+import { createMusic, volumeGain } from './music.mjs?v=review-1';
+import { installSunShadowFade, separateVehicleShadow } from './shadow-fade.mjs?v=review-1';
+import { createGrass } from './grass.mjs?v=review-1';
 import { createPerfMeter, createGpuTimer } from './perf-meter.mjs?v=perf-2';
 import { QUALITY_PRESETS, qualityLevels, presetLevel, autoStartLevel, createAutoQuality } from './quality.mjs?v=blur-1';
 import { controlAxis, steerAxis } from './controls.mjs?v=slider-1';
 import { readTilt, tiltAxes } from './tilt.mjs?v=tilt-1';
-import { toggleFlight, flightAxes, TAKEOFF_SPEED, STALL_SPEED } from './flight-motion.mjs?v=flight-2';
-import { toggleCycleFlight, CYCLE_LAUNCH_SPEED, CYCLE_STALL_SPEED } from './cycle-flight.mjs?v=flight-2';
-import { createClouds } from './clouds.mjs?v=flight-2';
-import { weatherAt, regionWeights } from './weather.mjs?v=flight-2';
-import { createSky, installAerialHaze } from './sky.mjs?v=realism-1';
+import { toggleFlight, flightAxes, TAKEOFF_SPEED, STALL_SPEED } from './flight-motion.mjs?v=review-1';
+import { toggleCycleFlight, CYCLE_LAUNCH_SPEED, CYCLE_STALL_SPEED } from './cycle-flight.mjs?v=review-1';
+import { createClouds } from './clouds.mjs?v=review-1';
+import { weatherAt, regionWeights } from './weather.mjs?v=review-1';
+import { createSky, installAerialHaze } from './sky.mjs?v=review-1';
 import { SYNTHWAVE, GRID_CELL, GRID_LINE, SYNTH_GRID_GLSL, synthwaveLight } from './synthwave.mjs?v=synth-1';
 import { daylight, advanceClock, clockLabel, startHour } from './daylight.mjs?v=realism-1';
-import { createWeatherEffects, toneMappedHorizon } from './weather-effects.mjs?v=pedals-1';
-import { createLightning, createThunder } from './storm.mjs?v=storm-2';
-import { createPetals, TREES as PETAL_TREES } from './petals.mjs?v=warm-1';
+import { createWeatherEffects, toneMappedHorizon } from './weather-effects.mjs?v=review-1';
+import { createLightning, createThunder } from './storm.mjs?v=review-1';
+import { createPetals, TREES as PETAL_TREES } from './petals.mjs?v=review-1';
 import * as THREE from 'three';
-import { CHUNK, GRID, ROAD_HALF, FIXED_DT, featurePoint, clamp, mix, smoothstep, hash, createWorld, createVehicle, stepVehicle, recoverVehicle, groundAt, VARIANT, SAKURA_HEIGHT } from './world.mjs?v=flight-2';
+import { CHUNK, GRID, ROAD_HALF, FIXED_DT, featurePoint, clamp, mix, smoothstep, hash, createWorld, createVehicle, stepVehicle, recoverVehicle, groundAt, VARIANT, SAKURA_HEIGHT } from './world.mjs?v=review-1';
 import { SNOW_LINE } from './landforms.mjs?v=climate-1';
-import { ROAD_MAP } from './roads.mjs?v=open-start-1';
-import { buildLandmark, cloneOwnedGeometry, landmarkStandinSteps, landmarkSwapDistance } from './scenery.mjs?v=flight-2';
+import { ROAD_MAP } from './roads.mjs?v=review-1';
+import { buildLandmark, cloneOwnedGeometry, landmarkStandinSteps, landmarkSwapDistance } from './scenery.mjs?v=review-1';
 import { createMotionBlur } from './motion-blur.mjs?v=blur-4';
 import { createSixteenBit, pixelGrid } from './sixteen-bit.mjs?v=16bit-1';
 
@@ -63,7 +63,7 @@ let seed = Number.isSafeInteger(seedFromUrl) && seedFromUrl > 0 ? seedFromUrl % 
 const THEMES = ['normal', 'synthwave', '16bit'];
 const vehicleParam = new URLSearchParams(location.search).get('vehicle');
 let startTheme = new URLSearchParams(location.search).get('theme'), savedVehicles = {};
-if (!testMode) try { savedVehicles = JSON.parse(localStorage.getItem('endless-drive-settings') || '{}'); } catch {}
+if (!testMode) try { savedVehicles = JSON.parse(localStorage.getItem('endless-drive-settings') || '{}') || {}; } catch {}
 startTheme ??= savedVehicles.theme;
 if (!THEMES.includes(startTheme)) startTheme = 'normal';
 const startSynth = startTheme === 'synthwave';
@@ -125,7 +125,7 @@ const input = {}, keyStates = new Set(), touchStates = new Map();
 // Graphics and touch preferences. Tests use fixed, device-appropriate settings
 // unless ?quality= is given, so slow software rendering never changes a level.
 const settings = { quality: 'auto', sensitivity: 1, autoLevel: null, musicVolume: 1, sfxVolume: 1 };
-if (!testMode) try { Object.assign(settings, JSON.parse(localStorage.getItem('endless-drive-settings') || '{}')); } catch {}
+if (!testMode) try { Object.assign(settings, JSON.parse(localStorage.getItem('endless-drive-settings') || '{}') || {}); } catch {}
 settings.vehicle = vehicleForTheme(startSynth ? settings.vehicle : vehicleKind, false);
 settings.synthVehicle = vehicleForTheme(startSynth ? vehicleKind : settings.synthVehicle, true);
 const qualityParam = new URLSearchParams(location.search).get('quality');
@@ -193,7 +193,7 @@ renderer.domElement.tabIndex = 0;
 renderer.domElement.setAttribute('aria-label', 'Driving world. WASD to drive, Space to jump, Shift to drift, R to recover, Escape to pause.');
 $('game').append(renderer.domElement);
 // The FPS meter's GPU time, where the browser can measure it.
-const gpuTimer = createGpuTimer(renderer.getContext());
+let gpuTimer = createGpuTimer(renderer.getContext());
 const scene = new THREE.Scene();
 // Water fades with the same (altitude-dependent) fog distances as terrain.
 const fogUniforms = { uFogNear: { value: 350 }, uFogFar: { value: 1450 } }, streamCenterUniform = { value: new THREE.Vector2() };
@@ -814,13 +814,18 @@ roadsideMaterial.userData.compile = shader => {
   shader.vertexShader = 'attribute float retro; varying float vRetro; varying vec3 vRoadsideWorld;\n' + shader.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvRetro=retro;vRoadsideWorld=(modelMatrix*sceneryPosition).xyz;');
   shader.fragmentShader = 'varying float vRetro; varying vec3 vRoadsideWorld;\n' + headlightGlsl + '\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vRetro*headlightGlow(vRoadsideWorld)*2.5;');
 };
-let nature = null, natureError = null;
+let nature = null, natureError = null, standinsNeedBake = false;
 // A prop's model: synthwave grows palms in place of the pines (nature-models.mjs).
 const variantOf = p => nature.variantFor(p, synthwave.on);
-loadNatureLibrary().then(library => {
-  nature = library; standinLooks = natureLooks(library);
+function bakeStandins(library) {
+  if (contextLost) { standinsNeedBake = true; return; }
+  standinsNeedBake = false;
+  standinLooks = natureLooks(library);
   standinLooks.blossom = bakeBlossomStandin(library.variants.tree[VARIANT.tree.sakura]);
   fitStandins(library, standinLooks); buildPendingStandins();
+}
+loadNatureLibrary().then(library => {
+  nature = library; bakeStandins(library);
   treeBreakage = createTreeBreakage(scene, nature.treeSources);
 }).catch(error => {
   natureError = error.message;
@@ -964,7 +969,7 @@ function buildChunk({ cx, cz, ground: groundData, roadMap, roadInfo, river, brid
       if (o.isInstancedMesh) { o.getMatrixAt(i, matrix); pointVec.setFromMatrixPosition(matrix); }
       else pointVec.fromBufferAttribute(position, i);
       pointVec.applyMatrix4(o.matrixWorld);
-      deltas.push(terrain.coarseSample(pointVec.x, pointVec.z).height - world.surface(pointVec.x, pointVec.z));
+      deltas.push(terrain.coarseHeight(pointVec.x, pointVec.z) - world.surface(pointVec.x, pointVec.z));
     }
     o.geometry.setAttribute('groundDelta', o.isInstancedMesh ? new THREE.InstancedBufferAttribute(new Float32Array(deltas), 1) : new THREE.Float32BufferAttribute(deltas, 1));
     if (o.userData.swap) o.geometry.setAttribute('swapAt', new THREE.InstancedBufferAttribute(o.userData.swap, 1));
@@ -1645,7 +1650,7 @@ function precompileShaders() {
   if (natureWarm) scene.add(natureWarm);
   renderer.compile(scene, camera);
   for (const warmup of [grass.warmup, waterSystem.riverWarmup, bridgeWarmup, roadsideWarmup]) renderer.compile(warmup, camera, scene);
-  motionBlur.compile();
+  if (theme !== '16bit') motionBlur.compile();
   // Compiling isn't all: each shader finishes setting up on its first real
   // draw, which waits for the GPU (about 50 ms in all). So draw one frame now
   // as driving will: from the chase camera, through the blur, thrusters
@@ -1654,7 +1659,8 @@ function precompileShaders() {
   updateDesiredCamera(); camera.position.copy(desiredCamera); camera.lookAt(look); camera.updateMatrixWorld();
   if (plumes) for (const group of Object.values(plumes.groups)) for (const mesh of group.plumes) mesh.visible = true;
   lightning.warm(true); petals.warm(true); cycleTrail.warm(true);
-  motionBlur.render(scene, camera, car, true);
+  if (theme === '16bit') sixteenBit.render(scene, camera);
+  else motionBlur.render(scene, camera, car, true);
   plumes?.update({}, 1, 0); lightning.warm(false); petals.warm(false); cycleTrail.warm(false);
   if (natureWarm) { scene.remove(natureWarm); natureWarm.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); }
   started = wasStarted; resetCamera();
@@ -1671,7 +1677,7 @@ function beginWorldLoad(continueDriving = false) {
   for (const tile of ultraTiles.values()) disposeTile(tile); ultraTiles.clear();
   terrain = createTerrain(world);
   waterSystem.clear(); distantAt = { x: Infinity, z: Infinity }; distantReady = false;
-  workers = [0, 1].map(() => new Worker(new URL('./world-worker.mjs?v=field-1', import.meta.url), { type: 'module' }));
+  workers = [0, 1].map(() => new Worker(new URL('./world-worker.mjs?v=review-1', import.meta.url), { type: 'module' }));
   const failed = message => { streamError = message; running = false; $('loadError').hidden = false; $('startBtn').firstElementChild.textContent = 'Unable to prepare the world'; };
   const received = ({ data }) => {
     if (data.generation !== generation) return;
@@ -1839,7 +1845,7 @@ function toggleSound() {
   muted = !muted; if (!muted) { initAudio(); startMusic(); }
   if (audio) { audio.master.gain.cancelScheduledValues(audio.context.currentTime); audio.master.gain.setValueAtTime(muted ? 0 : 1, audio.context.currentTime); }
   if (muted) audio?.music.stop(); // no streaming what can't be heard
-  try { localStorage.setItem('endless-drive-muted', muted ? '1' : '0'); } catch {} syncSound();
+  if (!testMode) try { localStorage.setItem('endless-drive-muted', muted ? '1' : '0'); } catch {} syncSound();
 }
 // Music starts with the first tap that may start it (Start, or the sound
 // panel) and plays on from then, in the menu too. Tests stay quiet unless
@@ -1897,7 +1903,7 @@ function syncInput() {
   // pitches, unless a finger is on the slider or ring.
   const tilted = tiltActive() ? tiltAxes(tilt.reading, tilt.neutral) : null;
   input.steer = ring.pointer !== null ? steerAxis(ring.x, settings.sensitivity) : slider.pointer !== null ? steerAxis(slider.value, settings.sensitivity) : tilted ? steerAxis(tilted.wheel, settings.sensitivity) : undefined;
-  input.pitchAxis = ring.pointer !== null ? steerAxis(ring.y, settings.sensitivity) : tilted && vehicle.flightMode ? steerAxis(tilted.pitch, settings.sensitivity) : undefined;
+  input.pitchAxis = ring.pointer !== null ? steerAxis(ring.y, settings.sensitivity) : tilted && (vehicle.flightMode || vehicle.flying) ? steerAxis(tilted.pitch, settings.sensitivity) : undefined;
 }
 const throttleInput = () => controlAxis(input.throttle, input.up, input.down);
 function resume() {
@@ -1966,10 +1972,12 @@ function resetCamera() {
 function newWorld() {
   const continueDriving = running || resumeAfterLoad && loading;
   saveRecord(); clearInput(); seed = freshSeed(); world = createWorld(seed); world.setSynthwave(synthwave.on); vehicle = createVehicle(world, 0, 0, world.startHeading, vehicleKind);
-  cycleTrail.clear(); debris.clear(); treeBreakage?.clear(); lightning.clear(); audio?.breaks.clear(); audio?.vehicle.clear(); vapour.clear(); waterSpray.clear();
+  cycleTrail.clear(); debris.clear(); treeBreakage?.clear(); lightning.clear(); dust.clear(); petals.clear(); fallingSigns.length = 0; fallenSigns.clear(); audio?.breaks.clear(); audio?.vehicle.clear(); audio?.thunder.clear(); vapour.clear(); waterSpray.clear();
   const url = new URL(location.href); url.searchParams.set('seed', seed); history.replaceState(null, '', url);
   beginWorldLoad(continueDriving); resetCamera(); syncSeed(); updateHUD(); drawMap();
-  reportedLanding = 0; reportedBoat = false; reportedFlying = false; clouds.reset(seed); weather.clock = 0; weather.clouds = .38; if (!fixedTime) clock.hours = worldHour(seed); weather.check = 0; weather.rain = weather.snow = weather.sand = weather.blizzard = weather.haze = 0; $('runDistance').textContent = '0.00'; toast('A new road ahead. World ' + seed);
+  reportedLanding = 0; reportedBoat = false; reportedFlying = false; reportedPlane = false; reportedWater = false; reportedEmpty = false; petalCheck = 0;
+  Object.assign(telemetry, { vx: 0, vz: 0, at: 0, long: 0, lat: 0 });
+  clouds.reset(seed); weather.clock = 0; weather.clouds = .38; if (!fixedTime) clock.hours = worldHour(seed); weather.check = 0; weather.rain = weather.snow = weather.sand = weather.blizzard = weather.haze = 0; $('runDistance').textContent = '0.00'; toast('A new road ahead. World ' + seed);
 }
 function syncSeed() { $('seedTxt').textContent = String(seed).padStart(6, '0'); }
 $('startBtn').onclick = resume; $('pauseBtn').onclick = pause; $('newWorld').onclick = newWorld;
@@ -1992,6 +2000,7 @@ for (const button of document.querySelectorAll('.mode-switch')) button.onclick =
 };
 function recover() {
   if (profiler.measure('recovery', () => recoverVehicle(vehicle, world))) { reportedFlying = vehicle.flying; streamWorld(); resetTiming(); resetCamera(); updateHUD(); toast('Back on your wheels.'); }
+  else toast('No clear ground nearby to recover onto.');
 }
 function toggleFly() {
   // The Light Cycle arms (G): it stays a bike until it is fast enough to leap,
@@ -2051,22 +2060,33 @@ function switchVehicle(requested = null) {
   if (!order.includes(kind) || kind === vehicleKind && carReady) return;
   const request = ++vehicleRequest;
   vehicleKind = kind;
-  settings[synthwave.on ? 'synthVehicle' : 'vehicle'] = kind; saveSettings(); syncSettings();
+  syncSettings();
   carReady = false;
   if (!loading) { $('startBtn').disabled = true; $('startBtn').firstElementChild.textContent = 'Preparing your car'; }
   loadVehicle(kind).then(asset => {
     if (request !== vehicleRequest || vehicleKind !== kind || !availableVehicles().includes(kind)) return;
+    settings[synthwave.on ? 'synthVehicle' : 'vehicle'] = kind; saveSettings();
     showVehicle(asset);
     const was = vehicle, settled = (was.grounded || was.floating) && !was.flying && !(was.transform > 0 && was.transform < 1);
     vehicle = createVehicle(world, was.x, was.z, was.heading, kind);
     for (const key of ['distance', 'bestAir', 'bestJump', 'jumps', 'landings', 'rolls', 'smashed']) vehicle[key] = was[key];
     if (kind === 'roadster') vehicle.fans = lastFans; else if (was.kind === 'roadster') lastFans = was.fans;
-    if (!settled) recoverVehicle(vehicle, world);
+    if (!settled) { recoverVehicle(vehicle, world); streamWorld(); }
     reportedBoat = vehicle.boatMode; reportedFlying = vehicle.flying; reportedPlane = vehicle.flightMode; reportedLanding = vehicle.landings;
+    reportedWater = Boolean(vehicle.overWater || vehicle.skimming); reportedEmpty = kind === 'roadster' && !vehicle.gas;
+    audio?.vehicle.clear(); Object.assign(telemetry, { vx: 0, vz: 0, at: 0, long: 0, lat: 0 });
     clearInput(); vehiclePresentation.reset(vehicle); resetCamera(); updateHUD();
     if (!loading) { $('startBtn').disabled = false; $('startBtn').firstElementChild.textContent = started ? 'Keep exploring' : 'Start exploring'; }
     toast(kind === 'lightcycle' ? 'Light Cycle · F neon boost · G fly · Q/E lean · ↓/↑ wheelie' : kind === 'roadster' ? 'Roadster · hold F to hover, E to boost' : 'ATLAS · it sails and flies');
-  }).catch(error => { if (request === vehicleRequest) vehicleFailed(error); });
+  }).catch(error => {
+    if (request !== vehicleRequest) return;
+    if (shownAsset) {
+      vehicleKind = shownAsset.kind; carReady = true; syncSettings();
+      if (!loading) { $('startBtn').disabled = false; $('startBtn').firstElementChild.textContent = started ? 'Keep exploring' : 'Start exploring'; }
+      toast('Unable to load that car — check your connection');
+      console.error('Vehicle model failed to load:', error);
+    } else vehicleFailed(error);
+  });
 }
 // The garage (View cars on the menu): each car on a turntable, drawn on the
 // game's canvas in place of the world while it's open, beside its ratings,
@@ -2239,7 +2259,7 @@ addEventListener('focus', () => { if (!document.hidden) setAway(false); });
 document.addEventListener('visibilitychange', () => setAway(document.hidden || !document.hasFocus()));
 addEventListener('beforeunload', saveRecord);
 for (const el of document.querySelectorAll('[data-control]')) {
-  el.addEventListener('pointerdown', e => { e.preventDefault(); if (!running) return; el.setPointerCapture(e.pointerId); if (el.dataset.control === 'jump') vehicle.jumpBuffer = .16; touchStates.set(e.pointerId, el.dataset.control); el.classList.add('active'); syncInput(); });
+  el.addEventListener('pointerdown', e => { e.preventDefault(); if (!running) return; el.setPointerCapture(e.pointerId); if (el.dataset.control === 'jump') vehicle.jumpBuffer = .16; if (el.dataset.control === 'boost' && vehicle.kind === 'lightcycle') vehicle.neonRequested = true; touchStates.set(e.pointerId, el.dataset.control); el.classList.add('active'); syncInput(); });
   const release = e => { touchStates.delete(e.pointerId); el.classList.remove('active'); syncInput(); };
   el.addEventListener('pointerup', release); el.addEventListener('pointercancel', release); el.addEventListener('lostpointercapture', release);
 }
@@ -2741,7 +2761,7 @@ function render(dt) {
     poseRoadsterWing(shownAsset.wing, airBrake, Math.max(vehicle.boost, vehicle.lift));
   }
   // Skimming water, the corner nozzles idle at a third, holding the car up.
-  if (plumes) plumes.update({ rear: vehicle.boost, lift: Math.max(vehicle.lift, vehicle.overWater && vehicle.grounded ? .3 : 0), yawL: Math.max(0, vehicle.yaw), yawR: Math.max(0, -vehicle.yaw) }, dt, pose.time);
+  if (plumes) plumes.update({ rear: vehicle.boost, lift: Math.max(vehicle.lift, vehicle.overWater && vehicle.grounded ? .3 : 0), yawL: Math.max(0, vehicle.yaw), yawR: Math.max(0, -vehicle.yaw) }, dt, pose.time, surfaceLight);
   body.position.y = -pose.impact * .3 * (1 - pose.transform);
   body.rotation.z = -pose.steer * Math.min(Math.abs(pose.speed) / 25, 1) * .055 * (1 - pose.transform) * (1 - pose.flight);
   // With the wings out (taxiing or flying) the throttle is the flight axis:
@@ -2780,23 +2800,27 @@ function render(dt) {
   contact.material.opacity = clamp(1 - height * .13, .25, 1) * (1 - smoothstep(8, 30, height));
   updateDesiredCamera(pose);
   const rates = cameraRates();
-  followTarget(cameraPosition, previousDesiredCamera, desiredCamera, rates.camera, !started || cameraMode === 2 && running ? 0 : dt);
-  keepCameraInView(pose.x, pose.y + 1.2, pose.z);
+  if (!started || running || cameraMode === 2) {
+    followTarget(cameraPosition, previousDesiredCamera, desiredCamera, rates.camera, !started || cameraMode === 2 && running ? 0 : dt);
+    keepCameraInView(pose.x, pose.y + 1.2, pose.z);
+    followTarget(cameraTarget, previousLook, look, rates.look, !started ? 0 : dt);
+  }
   camera.position.copy(cameraPosition);
-  followTarget(cameraTarget, previousLook, look, rates.look, !started ? 0 : dt);
   camera.lookAt(cameraTarget);
   // In a bank the horizon tips part of the way with the wings (never all the
   // way: through a roll or a loop the view stays the right way up), and a wing
   // near the stall shakes the view. Neither with reduced motion.
   const wingRise = pose.useAttitude && !reducedMotion ? 2 * (pose.qx * pose.qy + pose.qw * pose.qz) : 0; // + left wing up
-  cameraBank += (-.3 * wingRise - cameraBank) * (1 - Math.exp(-dt * 4));
+  if (running) cameraBank += (-.3 * wingRise - cameraBank) * (1 - Math.exp(-dt * 4));
   const shake = pose.useAttitude && !reducedMotion ? vehicle.buffet || 0 : 0, beat = pose.time * 71;
   if (shake) { camera.position.x += shake * .05 * Math.sin(beat * 1.31); camera.position.y += shake * .07 * Math.sin(beat); }
   if (Math.abs(cameraBank) > 1e-4 || shake) camera.rotateZ(cameraBank + shake * .006 * Math.sin(beat * .83));
-  const targetFov = cameraMode === 2 ? 67 : 57 + (reducedMotion ? 0 : Math.min(Math.abs(pose.speed) * .15, 8) + (vehicle.neonBoost ? 6 : 0));
-  const nextFov = followValue(camera.fov, previousTargetFov, targetFov, rates.fov, dt);
-  previousTargetFov = targetFov;
-  if (Math.abs(camera.fov - nextFov) > 1e-6) { camera.fov = nextFov; camera.updateProjectionMatrix(); }
+  if (!started || running) {
+    const targetFov = cameraMode === 2 ? 67 : 57 + (reducedMotion ? 0 : Math.min(Math.abs(pose.speed) * .15, 8) + (vehicle.neonBoost ? 6 : 0));
+    const nextFov = followValue(camera.fov, previousTargetFov, targetFov, rates.fov, dt);
+    previousTargetFov = targetFov;
+    if (Math.abs(camera.fov - nextFov) > 1e-6) { camera.fov = nextFov; camera.updateProjectionMatrix(); }
+  }
   sky.mesh.position.copy(camera.position);
   sky.shootingStars(dt, camera.getWorldDirection(viewAhead));
   // Cloud banks drift with the weather's wind, faster aloft and in storms.
@@ -2874,7 +2898,7 @@ function frame(now) {
   // Test mode catches up to real time even at software-rendering frame rates
   // (~4 fps); physics still advances in identical fixed steps.
   const dt = clamp((now - previousTime) / 1000, 0, testMode ? .5 : .1); previousTime = now;
-  if (document.hidden) return;
+  if (document.hidden || contextLost) return;
   if (running) profiler.record('frame', (now - (frame.lastNow || now)));
   // Auto quality reacts to sustained frame intervals while actually driving.
   if (auto && theme !== '16bit' && running && !loading && drivable() && frame.lastNow) {
@@ -2949,6 +2973,8 @@ addEventListener('resize', fitRenderer); // (moving between displays can change 
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); contextLost = true; toast('Graphics paused · restoring…'); });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   contextLost = false;
+  gpuTimer = createGpuTimer(renderer.getContext());
+  if (standinsNeedBake && nature) bakeStandins(nature);
   for (const loading of vehicleAssets.values()) loading.then(asset => asset.relight()).catch(() => {});
   motionBlur.reset(); render(0);
   toast('Graphics restored · pick up where you left off');

@@ -138,6 +138,10 @@ export function createPetals(scene) {
     // otherwise fall in the first frame after Start.
     warm(on) { points.visible = on || slots.some(slot => slot.weight > 0); },
     setLight(color) { uniforms.uLight.value.copy(color); },
+    clear() {
+      slots.forEach((slot, i) => { slot.id = null; slot.weight = 0; slot.wanted = false; ground[i].w = 0; });
+      points.visible = false;
+    },
     get count() { return points.visible ? slots.filter(slot => slot.weight > 0).length * Math.round(PER_TREE * density) : 0; },
   };
 }

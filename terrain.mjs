@@ -1,9 +1,9 @@
 import * as THREE from './vendor/three.module.js';
-import { GRID, smoothstep, clamp, cellWeights, splitsAlongAD } from './world.mjs?v=flight-2';
+import { GRID, smoothstep, clamp, cellWeights, splitsAlongAD } from './world.mjs?v=review-1';
 // The horizon tier's grid: fine enough (48 m) to keep the ranges' shape, so
 // mountains barely change as they come nearer.
 export const ULTRA_GRID = 48;
-import { lakeRadius } from './lakes.mjs?v=open-start-1';
+import { lakeRadius } from './lakes.mjs?v=review-1';
 import { SNOW_LINE, TREELINE } from './landforms.mjs?v=climate-1';
 import { noise } from './noise.mjs?v=terrain-1';
 export function createTerrain(world) {
@@ -118,7 +118,15 @@ export function createTerrain(world) {
     }
     return result;
   }
+  function gridHeight(x, z, step) {
+    const ix = Math.floor(x / step) * step, iz = Math.floor(z / step) * step;
+    const u = (x - ix) / step, v = (z - iz) / step;
+    const a = world.height(ix, iz), b = world.height(ix + step, iz), c = world.height(ix, iz + step), d = world.height(ix + step, iz + step);
+    const w = cellWeights(u, v, a, b, c, d);
+    return a * w[0] + b * w[1] + c * w[2] + d * w[3];
+  }
   const coarseSample = (x, z) => gridSample(x, z, 24), ultraSample = (x, z) => gridSample(x, z, ULTRA_GRID);
+  const coarseHeight = (x, z) => gridHeight(x, z, 24), ultraHeight = (x, z) => gridHeight(x, z, ULTRA_GRID);
   function terrainGeometry(wx, wz, size, step, exclude = null) {
     const positions = [], colors = [], normals = [], indices = [], split = [], coarseHeights = [], coarseNormals = [], coarseColors = [], ultraHeights = [];
     const n = Math.round(size / step);
@@ -130,7 +138,7 @@ export function createTerrain(world) {
       const distant = step === GRID ? coarseSample(x, z) : fine;
       coarseHeights.push(distant.height); coarseNormals.push(...distant.normal); coarseColors.push(...distant.color);
       // Far tiles blend toward the horizon tier's surface before meeting it.
-      ultraHeights.push(step === 24 ? ultraSample(x, z).height : distant.height);
+      ultraHeights.push(step === 24 ? ultraHeight(x, z) : distant.height);
     }
     // Which diagonal each square is split along (the far tiers rebuild their
     // index lists as nearer tiles come and go, with this).
@@ -147,5 +155,5 @@ export function createTerrain(world) {
     }
     return { position: new Float32Array(positions), normal: new Float32Array(normals), color: new Float32Array(colors), index: new Uint32Array(indices), split: new Uint8Array(split), coarseHeight: new Float32Array(coarseHeights), coarseNormal: new Float32Array(coarseNormals), coarseColor: new Float32Array(coarseColors), ultraHeight: new Float32Array(ultraHeights) };
   }
-  return { build: terrainGeometry, coarseSample, ultraSample };
+  return { build: terrainGeometry, coarseSample, ultraSample, coarseHeight, ultraHeight };
 }

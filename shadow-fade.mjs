@@ -79,7 +79,7 @@ export function separateVehicleShadow(vehicleCamera) {
   const emptied = new Map();
   Mesh.prototype.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry) {
     if (!active || (shadowCamera === vehicleCamera) === Boolean(object.userData.vehicle)) return;
-    emptied.set(geometry, geometry.drawRange.count); geometry.drawRange.count = 0;
+    emptied.set(geometry, geometry.drawRange.count); geometry.drawRange.count = -1;
   };
   Mesh.prototype.onAfterShadow = function (renderer, object, camera, shadowCamera, geometry) {
     if (emptied.has(geometry)) { geometry.drawRange.count = emptied.get(geometry); emptied.delete(geometry); }

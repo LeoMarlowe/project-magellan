@@ -1,4 +1,4 @@
-import { waterWave } from './lakes.mjs?v=open-start-1';
+import { waterWave } from './lakes.mjs?v=review-1';
 import { controlAxis } from './controls.mjs?v=slider-1';
 export const TRANSFORM_SECONDS = 2.4;
 export const BOAT_ENTER_DEPTH = .9;
@@ -17,7 +17,7 @@ export function stepAmphibious(car, input, world, dt, groundAt) {
   car.boatMode = requested;
   car.transform = clamp(car.transform + (requested ? 1 : -1) * dt / TRANSFORM_SECONDS, 0, 1);
   const wasFloating = car.floating;
-  car.floating = touching && water.depth > .55 && (requested || car.transform > 0);
+  car.floating = touching && (requested || (water.depth > .55 && car.transform > 0));
   if (!car.floating) return false;
   // Water arrests a ramp landing before the cabin can plunge below the surface.
   if (!wasFloating) car.vy = Math.max(-2, car.vy);
@@ -46,7 +46,7 @@ export function stepAmphibious(car, input, world, dt, groundAt) {
   const target = Math.max(support.y, level - .52 + waterWave(car.x, car.z, car.time));
   car.vy += ((target - car.y) * 49 - car.vy * 14) * dt;
   car.y = Math.max(support.y, car.y + car.vy * dt);
-  car.groundY = support.y; car.grounded = false; car.onRoad = false;
+  car.groundY = support.y; car.grounded = false; car.onRoad = false; car.onDirt = false;
   car.rollVelocity = 0; car.coyote = 0; car.jumpBuffer = 0; car.jumpHeld = !!input.jump;
   car.landLock = .1;
   const pitch = -.025 - Math.min(Math.abs(along), 20) * .004 + Math.sin(car.time * 1.8) * .012;

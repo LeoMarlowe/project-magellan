@@ -119,7 +119,7 @@ export function createSky(scene) {
         float ly=up*90.0, lw=fwidth(ly);
         col*=1.0-.14*(1.0-smoothstep(.08-lw,.08+lw,abs(fract(ly)-.5)*2.0))*smoothstep(.03,.12,up)*(1.0-smoothstep(.6,.9,up));
         // Stars fade out into the glow just above the horizon.
-        float px=length(fwidth(ray));
+        float px=max(length(fwidth(ray)),1e-5);
         col+=synthStars(ray,px)*smoothstep(.01,.15,up);
         // The shooting star: a streak along a great circle, thinning and
         // fading from its bright head back along its tail.
@@ -209,7 +209,7 @@ export function createSky(scene) {
         if(density>0.0){
           vec2 toSun=normalize(uSunDir.xz+vec2(1e-4))*.018;
           float ahead=mix(fbm(p+toSun),fbm((p+toSun)*.45+vec2(.19,.83)),big);
-          shade=clamp(.6+(mix(n,nw,wisp)-mix(ahead,nw,wisp))*mix(5.0,1.5,wisp),0.0,1.0);
+          shade=clamp(.6+(n-mix(ahead,nw,wisp))*mix(5.0,1.5,wisp),0.0,1.0);
         }
         shade=mix(shade,.55,deck*.85); // an overcast is lit evenly from above
         vec3 cloud=mix(uCloudShade,uCloudLit,shade)+uSunColor*pow(cs,9.0)*(1.0-density)*.7*(uDay+uGlow);

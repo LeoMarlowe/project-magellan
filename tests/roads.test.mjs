@@ -358,3 +358,34 @@ test('dirt is slower and looser than tarmac', () => {
   assert.ok(dirt.top < tarmac.top * .95 && dirt.top > tarmac.top * .7, `dirt ${dirt.top * 3.6} km/h, tarmac ${tarmac.top * 3.6} km/h`);
   assert.ok(dirt.slip > tarmac.slip, 'the car slides more on dirt');
 });
+
+test('river mouths stay navigable all the way into their seas, without a dammed beach ridge', () => {
+  for (const world of worlds) {
+    for (const river of world.riversNear(0, 0, RADIUS)) {
+      let minDepth = Infinity;
+      for (let k = Math.max(0, river.count - 12); k < river.count; k++) {
+        const water = world.waterAt(river.points[k * 2], river.points[k * 2 + 1]);
+        assert.ok(water, `${river.id} dry at mouth sample ${k}/${river.count - 1}`);
+        minDepth = Math.min(minDepth, water.depth);
+      }
+      assert.ok(minDepth > .9, `${river.id} mouth min depth ${minDepth.toFixed(2)} m`);
+    }
+  }
+});
+
+test('roadMap preserves the clear other-road channel on single roads, and roundabouts near cell seams are found from negative x', () => {
+  const world = worlds[0], road = networkOf(world).find(r => !r.bridges.length);
+  const p = world.alongRoad(road, road.length / 2), here = world.roadAt(p.x, p.z);
+  assert.ok(here.od > 25, 'mid-road point is well clear of other roads');
+  const x0 = Math.floor(p.x / CHUNK) * CHUNK, z0 = Math.floor(p.z / CHUNK) * CHUNK;
+  const { map } = world.roadMap(x0, z0, CHUNK, 128, true);
+  const q = (Math.floor((p.z - z0) / .75) * 128 + Math.floor((p.x - x0) / .75)) * 4;
+  assert.equal(map[q + 2], 255, 'single-road texel keeps other-road distance at 25.5 m (not clamped to 12.75 m)');
+  // Seed 1 has roundabout 0,1 shifted into negative x (~ -51 m); its western
+  // rim lies past x = -60, where a narrow 40 m ring pad missed cell 0.
+  const s1 = createWorld(1); s1.prepareRoads(0, 2000, 500, Infinity);
+  const ring = s1.roadsNear(0, 2000, 500).find(r => r.id === 'ring:0,1');
+  assert.ok(ring && ring.ring.x < -40, `ring:0,1 at x=${ring?.ring.x}`);
+  const west = s1.roadAt(ring.ring.x - 16, ring.ring.z);
+  assert.equal(west.id, 'ring:0,1', 'western rim of roundabout is found from negative x');
+});
